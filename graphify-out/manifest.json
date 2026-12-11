@@ -313,10 +313,10 @@
     "ast_empty": true
   },
   "package.json": {
-    "mtime": 1795025409.1195347,
-    "seen": 1795317444.304938,
-    "ast_hash": "57263bcd4778703a1938efcc65f46fa5",
-    "semantic_hash": "57263bcd4778703a1938efcc65f46fa5"
+    "mtime": 1796956840.612036,
+    "seen": 1796956865.2948754,
+    "ast_hash": "aa1c4ec9deeb304933bf539e4787384a",
+    "semantic_hash": ""
   },
   "postcss.config.js": {
     "mtime": 1791827384.6580198,
@@ -3367,9 +3367,9 @@
     "semantic_hash": ""
   },
   "package-lock.json": {
-    "mtime": 1795005891.7453332,
-    "seen": 1795317805.0129092,
-    "ast_hash": "729e12ac389899ab35df7cf5c4a4eb61",
+    "mtime": 1796956844.8775077,
+    "seen": 1796956865.447932,
+    "ast_hash": "a1bcd9dc0b22e897e0e3dd2d044187a4",
     "semantic_hash": ""
   }
 }
