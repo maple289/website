@@ -22,6 +22,12 @@ try {
     await page.route('https://upload-test.supabase.co/**', async route => {
       const req = route.request(), url = new URL(req.url()), body = req.postDataJSON?.() ?? {};
       const rpc = url.pathname.split('/rpc/')[1];
+      if (rpc === 'trash_user_file') {
+        for (const path of objects.keys()) {
+          if (path === body.p_path || (body.p_folder && path.startsWith(body.p_path + '/'))) trashed.add(path);
+        }
+        return route.fulfill({ json: now });
+      }
       if (rpc === 'resolve_user_file_location') return route.fulfill({ json: { bucket: 'user-files', path: body.p_path, id: null } });
       if (rpc === 'file_manager_metadata') return route.fulfill({ json: metadata().filter(row => row.object_path.split('/').slice(0, -1).join('/') === `${owner}${body.p_folder ? '/' + body.p_folder : ''}`) });
       if (rpc === 'file_manager_storage_bytes') return route.fulfill({ json: 14 });
@@ -58,7 +64,6 @@ try {
         return route.fulfill({ json: [...names.values()] });
       }
       if (url.pathname.includes('/rest/v1/user_file_metadata')) {
-        if (req.method() === 'PATCH' && body.trashed_at) for (const path of objects.keys()) { if (url.searchParams.get('object_path')?.includes(path)) trashed.add(path); }
         const path = url.searchParams.get('object_path')?.replace(/^eq\./, '');
         const rows = metadata().filter(row => !path || row.object_path === path);
         return route.fulfill({ json: req.headers().accept?.includes('vnd.pgrst.object') ? rows[0] ?? {} : rows });

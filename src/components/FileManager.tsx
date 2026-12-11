@@ -28,7 +28,7 @@ import './FileManager.css';
 import { downloadFile, loadPublicFiles } from '@/lib/publicFiles';
 import { FileTree } from '@/components/FileTree';
 import { FileVideoThumbnail } from '@/components/FileVideoThumbnail';
-import { ancestorPaths, metadataColumns, getFileMetadataTree, loadFileChildren, fromMetadata, type FileEntry, type FileMetadata } from '@/lib/fileTree';
+import { ancestorPaths, metadataColumns, loadFileChildren, fromMetadata, type FileEntry, type FileMetadata } from '@/lib/fileTree';
 import { listFileObjects, resolveFileLocation } from '@/lib/fileStorage';
 import { selectFiles, selectDrop, selectDirectory, runUploadPlan, folderPickerNotice, type DirectoryHandle, type UploadSelection, type UploadSource } from '@/lib/folderUploads';
 
@@ -349,10 +349,6 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
   const crumbs = folder ? folder.split('/') : [];
   const title = guest ? publicFolder?.name ?? 'Public Files Library' : view === 'files' ? folder ? 'My Files' : 'All files' : view === 'recent' ? 'Recent' : view === 'favorites' ? 'Favorites' : view === 'shared' ? 'Shared' : 'Trash';
 
-  const register = async (path: string, isFolder: boolean, favorite = false, fileSize = 0, mimeType = '') => {
-    const { error: dbError } = await supabase.from('user_file_metadata').upsert({ owner_id: user!.id, object_path: path, is_folder: isFolder, is_favorite: favorite, file_size: fileSize, mime_type: mimeType, updated_at: new Date().toISOString() }, { onConflict: 'owner_id,object_path' });
-    if (dbError) throw dbError;
-  };
   const enterFolder = (entry: Entry) => {
     if (!entry.isFolder) { void openPreview(entry); return; }
     onSearchTermChange('');
@@ -488,19 +484,11 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
     }
   };
 
-  const changeMetadata = async (paths: string[], trashedAt: string | null) => {
-    for (let offset = 0; offset < paths.length; offset += 100) {
-      const query = supabase.from('user_file_metadata').update({ trashed_at: trashedAt, updated_at: new Date().toISOString() });
-      const { error: changeError } = await query.eq('owner_id', user!.id).in('object_path', paths.slice(offset, offset + 100));
-      if (changeError) throw changeError;
-    }
-  };
   const trashEntry = async (item: Entry) => {
     if (!user || !owns(item)) throw new Error('You do not have permission to delete this item.');
-    const affectedPaths = (await getFileMetadataTree(item, user.id)).map((row) => row.object_path);
-    if (!affectedPaths.includes(item.path)) { await register(item.path, item.isFolder, item.favorite, item.size, item.mimeType); affectedPaths.push(item.path); }
-    const trashedAt = new Date().toISOString();
-    await changeMetadata(affectedPaths, trashedAt);
+    const { data: trashedAt, error } = await supabase.rpc('trash_user_file', { p_path: item.path, p_folder: item.isFolder });
+    if (error) throw error;
+    if (typeof trashedAt !== 'string' || !trashedAt) throw new Error('The server did not confirm the move to Trash.');
     return { ...item, trashedAt };
   };
   const restoreEntry = (entry: Entry) => {
@@ -577,7 +565,9 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
           await load();
           setSelected(items.filter((item) => !completed.has(item.path)).map((item) => item.path));
           const reason = cause && typeof cause === 'object' && 'message' in cause ? String(cause.message) : 'Please try again.';
-          throw new Error(`Unable to finish deleting "${current?.name ?? 'this item'}". ${completed.size ? `${completed.size} selected item(s) completed. ` : ''}${folders ? 'Some folder contents may already have changed. ' : ''}${forcePermanent ? 'Items prepared for permanent deletion remain in Trash until cleanup completes. ' : ''}${reason} Retry to finish the remaining items.`);
+          const target = current?.name ?? 'this item';
+          const failure = permanent ? `Unable to finish deleting "${target}".` : `Could not confirm that "${target}" moved to Trash.`;
+          throw new Error(`${failure} ${completed.size ? `${completed.size} selected item(s) completed. ` : ''}${permanent && folders ? 'Some folder contents may already have changed. ' : ''}${forcePermanent ? 'Items prepared for permanent deletion remain in Trash until cleanup completes. ' : ''}${reason} Retry to finish the remaining items.`);
         } finally { setBusy(false); }
       },
     });

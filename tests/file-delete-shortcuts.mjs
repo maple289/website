@@ -53,6 +53,11 @@ for(const width of [1440,390]){
     const response=await handler(new Request(request.url(),{method:'POST',headers:request.headers(),body:request.postData()}));
     return route.fulfill({status:response.status,body:await response.text(),headers:Object.fromEntries(response.headers)});
    }
+   if(rpc==='trash_user_file'){
+    const [{timestamp}]=await rows('SELECT public.trash_user_file($1,$2) AS timestamp',[body.p_path,body.p_folder]);
+    events.push({kind:'trash',paths:[body.p_path],timestamp});
+    return route.fulfill({json:timestamp});
+   }
    if(rpc){const args={file_manager_metadata:[body.p_folder??'',body.p_view??'files',body.p_offset??0],file_manager_storage_bytes:[],file_manager_objects:[body.p_folder,body.p_limit,body.p_offset],unfinished_file_operations:[]}[rpc];
     if(!args)return route.fulfill({json:[]});
     const call=`public.${rpc}(${args.map((_,i)=>'$'+(i+1)).join(',')})`;
@@ -68,12 +73,7 @@ for(const width of [1440,390]){
     }
     const where=conditions.length?' WHERE '+conditions.join(' AND '):'';
     if(request.method()==='GET')return route.fulfill({json:await rows('SELECT * FROM user_file_metadata'+where+' ORDER BY object_path',args)});
-    if(request.method()==='PATCH'){
-     assert.ok(Object.keys(body).every(k=>['trashed_at','updated_at'].includes(k)));
-     events.push({kind:'trash',paths:args.flat().filter(x=>typeof x==='string'&&x.startsWith(owner+'/')),timestamp:body.trashed_at});
-     const set=Object.keys(body).map(key=>{args.push(body[key]);return key+'=$'+args.length;});
-     await rows('UPDATE user_file_metadata SET '+set.join(',')+where,args);return route.fulfill({body:''});
-    }
+    if(request.method()==='PATCH')throw Error('Trash must use the atomic RPC');
    }
    return route.fulfill({json:[]});
   }catch(e){errors.push(e.message);return route.fulfill({status:400,json:{message:e.message}});}

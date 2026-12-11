@@ -8,6 +8,11 @@ fields, repeat/composition events, other modifiers, open menus and modal layers.
 Only owned selections are eligible. Targets/counts and recursive folder contents
 are captured before confirmation; Cancel performs no mutation.
 
+After confirmation, `trash_user_file` receives the selected root path and type.
+It marks the owner's live metadata for that item and its descendants in one
+transaction under RLS. Retrying returns the saved root Trash timestamp and
+preserves descendants that were already in Trash.
+
 For a confirmed permanent deletion of a live item, the existing Trash preparation
 runs first inside onConfirm, then the existing delete-user-file helper rechecks
 that exact saved Trash identity. No server permission or confirmation bypass was

@@ -691,9 +691,9 @@
     "semantic_hash": ""
   },
   "src/components/FileManager.tsx": {
-    "mtime": 1795531861.553266,
-    "seen": 1795531941.4615982,
-    "ast_hash": "412a69a6ca330ec5eb0180c3071785c7",
+    "mtime": 1796956354.2606332,
+    "seen": 1796956462.9171133,
+    "ast_hash": "22cf242ede8a044673180c64c31247a7",
     "semantic_hash": ""
   },
   "src/components/FilePreview.tsx": {
@@ -1207,10 +1207,10 @@
     "semantic_hash": "25a84037646397912911da62b1423727"
   },
   "src/lib/fileTree.ts": {
-    "mtime": 1794716853.4085488,
-    "seen": 1795317444.3233438,
-    "ast_hash": "0da3649946694865e418d7d37659e6fe",
-    "semantic_hash": "0da3649946694865e418d7d37659e6fe"
+    "mtime": 1796956433.5570924,
+    "seen": 1796956462.9351845,
+    "ast_hash": "5994a899ab6cfa617c809a36b1c0505b",
+    "semantic_hash": ""
   },
   "src/lib/fileTypes.ts": {
     "mtime": 1790980538.5090084,
@@ -1573,10 +1573,10 @@
     "semantic_hash": "633a62f88a457048a22cb3f0136b8ae1"
   },
   "tests/content-context.mjs": {
-    "mtime": 1794716853.4377067,
-    "seen": 1795317444.3308299,
-    "ast_hash": "812d1ddfaea7e39ec9cd1074cf40b0ef",
-    "semantic_hash": "812d1ddfaea7e39ec9cd1074cf40b0ef"
+    "mtime": 1796956324.935309,
+    "seen": 1796956462.947857,
+    "ast_hash": "6ee8783b9d917d4ae2e3dc0f80c5a42e",
+    "semantic_hash": ""
   },
   "tests/database-integrity.py": {
     "mtime": 1791059694.8239322,
@@ -1597,10 +1597,10 @@
     "semantic_hash": "2b4f8922ab1e96e9b58ee842060b3161"
   },
   "tests/file-delete-shortcuts.mjs": {
-    "mtime": 1795088897.9708605,
-    "seen": 1795317444.3312945,
-    "ast_hash": "38b20e0c038865ec2813b8ad54454657",
-    "semantic_hash": "38b20e0c038865ec2813b8ad54454657"
+    "mtime": 1796956354.3832753,
+    "seen": 1796956462.9484684,
+    "ast_hash": "fc59d47c8b29027d18f90407eebc3d09",
+    "semantic_hash": ""
   },
   "tests/file-integrity-harness.tsx": {
     "mtime": 1791059623.4251359,
@@ -1645,16 +1645,16 @@
     "semantic_hash": "2d2ab9d4b5c35bacecc93edfc1c4013d"
   },
   "tests/file-storage-fixture.mjs": {
-    "mtime": 1794972849.401878,
-    "seen": 1795317444.3322234,
-    "ast_hash": "f93ac2b8f7e9e0ac9ec2428df39a7274",
-    "semantic_hash": "f93ac2b8f7e9e0ac9ec2428df39a7274"
+    "mtime": 1796956324.562249,
+    "seen": 1796956462.9499183,
+    "ast_hash": "49d095118ab8ed4470281094c66aafc5",
+    "semantic_hash": ""
   },
   "tests/file-trash.mjs": {
-    "mtime": 1794716853.4432287,
-    "seen": 1795317444.332337,
-    "ast_hash": "4baf973d2c667b77f9c05a4846bfdd0f",
-    "semantic_hash": "4baf973d2c667b77f9c05a4846bfdd0f"
+    "mtime": 1796956378.9341834,
+    "seen": 1796956462.9499204,
+    "ast_hash": "c3613c7c7f4927339949a1a0e1d52b4c",
+    "semantic_hash": ""
   },
   "tests/folder-downloads.mjs": {
     "mtime": 1791412550.6193037,
@@ -2419,9 +2419,9 @@
     "semantic_hash": ""
   },
   "DELETE_SAFETY.md": {
-    "mtime": 1795088803.679131,
-    "seen": 1795317805.0120661,
-    "ast_hash": "278bbdf1865f3bd04740f59fba65f411",
+    "mtime": 1796956325.0547001,
+    "seen": 1796956462.9755747,
+    "ast_hash": "9ee2c17fcec5c0ed0c9c6766422145e8",
     "semantic_hash": ""
   },
   "DEPLOYMENT.md": {
@@ -3349,9 +3349,9 @@
     "semantic_hash": ""
   },
   "output/folder-uploads/REPORT.txt": {
-    "mtime": 1795530627.3574686,
-    "seen": 1795531018.5340145,
-    "ast_hash": "35f4769f7a67d44eed04e0be96fc2ebc",
+    "mtime": 1795531966.8840468,
+    "seen": 1796956462.9831588,
+    "ast_hash": "561b315dfbdcfb5437c0ec39e2824061",
     "semantic_hash": ""
   },
   "output/folder-uploads/chromium-1440.png": {

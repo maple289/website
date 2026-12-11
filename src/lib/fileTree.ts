@@ -73,20 +73,3 @@ export async function searchTreeEntries(matches: FileEntry[], userId: string, si
   }
   return [...entries.values()];
 }
-
-// Folder operations must include unexpanded descendants, not just cached tree rows.
-export async function getFileMetadataTree(entry: FileEntry, userId: string): Promise<FileMetadata[]> {
-  const { data, error } = await supabase.from('user_file_metadata').select(metadataColumns).eq('owner_id', userId).eq('object_path', entry.path);
-  if (error) throw error;
-  const rows = [...(data ?? [])] as FileMetadata[];
-  if (entry.isFolder) {
-    const prefix = entry.path.replace(/[\\%_]/g, '\\$&') + '/%';
-    for (let offset = 0; ; offset += 500) {
-      const { data: page, error: pageError } = await supabase.from('user_file_metadata').select(metadataColumns).eq('owner_id', userId).like('object_path', prefix).order('object_path').range(offset, offset + 499);
-      if (pageError) throw pageError;
-      rows.push(...(page ?? []));
-      if ((page?.length ?? 0) < 500) break;
-    }
-  }
-  return rows;
-}

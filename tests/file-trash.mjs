@@ -71,7 +71,8 @@ try {
       console.log(`PASS ${width}px: durable Move receipt, lost-response recovery, user isolation, uncertain-copy and changed-source guards`);
       const page = await context.newPage();
       page.setDefaultTimeout(15000);
-      const errors = [], moves = [];
+      const errors = [], moves = [], trashRequests = [];
+      let loseTrashResponse = false;
       let failCopy = false, failRemove = false;
       page.on('pageerror', error => errors.push(error.message));
       await page.route('https://upload-test.supabase.co/**', async route => {
@@ -93,6 +94,17 @@ try {
             return route.fulfill({json:result});
           }
           const rpc = url.pathname.split('/rpc/')[1];
+          if (rpc === 'trash_user_file') {
+            assert.equal(request.method(), 'POST');
+            assert.equal(url.search, '');
+            trashRequests.push(body);
+            const [{ stamp }] = await query('SELECT public.trash_user_file($1,$2) AS stamp', [body.p_path, body.p_folder]);
+            if (loseTrashResponse) {
+              loseTrashResponse = false;
+              return route.abort('connectionreset');
+            }
+            return route.fulfill({ json: stamp });
+          }
           if (rpc) {
             const args = {
               file_manager_metadata: [body.p_folder ?? '',body.p_view ?? 'files',body.p_offset ?? 0],
@@ -258,6 +270,45 @@ try {
       assert.ok((await rowsAt('test/Tree/Sub/leaf.txt'))[0]);
       assert.deepEqual(errors, []);
       console.log(`PASS ${width}px: complete folder preservation; permanent Delete requires confirmation, retains failure and deletes only the trashed tree`);
+
+      const name = 'data_%';
+      const root = owner + '/test/' + name;
+      const subfolder = root + '/qBittorrentPortable/Data/qBittorrent/long nested folder/another long folder';
+      const leaves = Array.from({ length: 125 }, (_, i) => subfolder + '/extensionless-' + i);
+      const sibling = root + '-other/file';
+      await db.exec('RESET ROLE');
+      await query("INSERT INTO storage.objects(bucket_id,name) SELECT 'user-files', unnest($1::text[])", [[...leaves, subfolder + '/.folder', sibling]]);
+      await db.exec(`SET ROLE authenticated; SET request.jwt.claim.sub='${owner}';`);
+      const trash = (path, folder) => query('SELECT public.trash_user_file($1,$2) AS stamp', [path, folder]);
+      await assert.rejects(trash(other + '/test/' + name, true), /access denied/);
+      await assert.rejects(trash(leaves[0], true), /type changed/);
+      await assert.rejects(trash(root + '/missing', true), /no longer exists/);
+      const [prior] = await trash(leaves[0], false);
+      // A failure on one leaf must roll back its siblings and the implicit root insert.
+      await db.exec('RESET ROLE');
+      await db.exec("ALTER TABLE user_file_metadata ADD CONSTRAINT block_fixture_leaf CHECK (right(object_path,17) <> '/extensionless-99' OR trashed_at IS NULL)");
+      await db.exec(`SET ROLE authenticated; SET request.jwt.claim.sub='${owner}';`);
+      await assert.rejects(trash(root, true), /block_fixture_leaf/);
+      assert.deepEqual(await query('SELECT object_path FROM user_file_metadata WHERE object_path=$1 OR (starts_with(object_path,$1||\'/\') AND trashed_at IS NOT NULL)', [root]), [{object_path:leaves[0]}]);
+      await db.exec('RESET ROLE; ALTER TABLE user_file_metadata DROP CONSTRAINT block_fixture_leaf; SET ROLE authenticated');
+      await openFolder('test');
+      await choose(name, 'Move to Trash');
+      const before = trashRequests.length;
+      loseTrashResponse = true;
+      await confirmation.getByRole('button', { name: 'Move to Trash', exact: true }).click();
+      await confirmation.getByRole('alert').waitFor();
+      const state = () => query('SELECT object_path, trashed_at, updated_at FROM user_file_metadata WHERE object_path=$1 OR starts_with(object_path,$1||\'/\') ORDER BY object_path', [root]);
+      const committed = await state();
+      assert.equal(committed.length, leaves.length + 2);
+      assert.ok(committed.every(row => row.trashed_at));
+      assert.deepEqual(committed.find(row => row.object_path === leaves[0]).trashed_at, prior.stamp);
+      await confirmation.getByRole('button', { name: 'Move to Trash', exact: true }).click();
+      await confirmation.waitFor({ state: 'hidden' });
+      assert.deepEqual(await state(), committed);
+      assert.deepEqual(trashRequests.slice(before), Array(2).fill({ p_path: root, p_folder: true }));
+      assert.equal((await query('SELECT trashed_at FROM user_file_metadata WHERE object_path=$1', [sibling]))[0].trashed_at, null);
+      assert.equal((await query('SELECT count(*)::int AS n FROM storage.objects WHERE starts_with(name,$1)', [root+'/']))[0].n, leaves.length + 1);
+      console.log(`PASS ${width}px: deep implicit folder, bounded request, atomic rollback, lost response, retry and sibling isolation`);
     } catch (error) {
       const current = context.pages()[0];
       if (current) console.error((await current.locator('body').innerText()).slice(-5000));
