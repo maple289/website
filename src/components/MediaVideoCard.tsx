@@ -1,3 +1,5 @@
+import { AlbumBadge } from './GalleryAlbums';
+import type { CardAlbums } from '@/hooks/useGalleryAlbums';
 import { MediaReactions } from './MediaReactions';
 import { MediaContentMenu } from './MediaContentMenu';
 import { AlertCircle, CheckCircle2, Film, Globe, LoaderCircle, Lock, Play } from 'lucide-react';
@@ -14,8 +16,8 @@ function VideoPoster({ video }: { video: Video }) {
     loading="lazy" className="mg-image" fallback={placeholder} />;
 }
 
-export function MediaVideoCard({ video, onPlay, onEdit, onDelete, showOwner = false }: {
-  video: Video; onPlay: () => void; onEdit?: () => void; onDelete?: () => void; showOwner?: boolean;
+export function MediaVideoCard({ video, albums, onPlay, onEdit, onDelete, showOwner = false }: {
+  video: Video; albums?: CardAlbums; onPlay: () => void; onEdit?: () => void; onDelete?: () => void; showOwner?: boolean;
 }) {
   const ready = video.processing_status === 'ready';
   const failed = video.processing_status === 'error';
@@ -23,7 +25,7 @@ export function MediaVideoCard({ video, onPlay, onEdit, onDelete, showOwner = fa
   const seconds = Math.max(0, Math.floor(video.duration_seconds ?? 0));
   const duration = seconds >= 3600 ? `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}` : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   return <article className="mg-card">
-    <MediaContentMenu kind="video" item={video} onPreview={onPlay} onEdit={onEdit} onDelete={onDelete} />
+    <MediaContentMenu kind="video" item={video} onAddToAlbum={albums?.add} onPreview={onPlay} onEdit={onEdit} onDelete={onDelete} />
     <button className="mg-thumbnail mg-video-thumbnail" onClick={onPlay} disabled={!ready} aria-label={ready ? `Play ${video.file_name}` : `${video.file_name}: ${status}`}>
       {ready ? <VideoPoster key={`${video.id}:${video.preview_path}:${video.preview_url}`} video={video} /> : <div className="mg-placeholder mg-processing">
         {failed ? <AlertCircle size={28} /> : <LoaderCircle size={28} className="animate-spin" />}<span>{status}</span>
@@ -37,7 +39,7 @@ export function MediaVideoCard({ video, onPlay, onEdit, onDelete, showOwner = fa
     <div className="mg-card-body">
       <div className="mg-status-row"><span className={`mg-state ${ready ? 'ready' : failed ? 'failed' : 'processing'}`} role="status">
         {ready ? <CheckCircle2 size={12} /> : failed ? <AlertCircle size={12} /> : <LoaderCircle size={12} className="animate-spin" />}{status}
-      </span></div>
+      </span><AlbumBadge albums={albums} name={video.file_name} /></div>
       <h3 className="mg-title" title={video.file_name}>{video.file_name}</h3>
       <p className="mg-meta">{!showOwner && `${formatBytes(video.file_size)} · `}{timeAgo(video.created_at)}</p>
       {failed && video.processing_error && !showOwner && <p className="mg-error">{video.processing_error}</p>}

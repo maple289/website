@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict';
+
+export async function testGalleryAlbums(page, base, owner, width) {
+  const button = name => page.getByRole('button', { name, exact: true });
+  const menu = name => page.getByRole('menuitem', { name, exact: true });
+  const dialog = page.getByRole('dialog');
+  const confirm = page.getByRole('alertdialog');
+  const filter = page.getByLabel('Filter by album membership');
+  const rows = ['Lake', 'Sun', 'Guest'].map((file_name, i) => ({
+    id: crypto.randomUUID(), owner_id: i === 2 ? 'guest' : owner, file_name, file_size: 1024,
+    visibility: i === 2 ? 'public' : 'private', processing_status: 'ready', created_at: '2026-01-01',
+  }));
+  const albums = ['Home', 'Travel', 'Team'].map((name, i) => ({
+    id: crypto.randomUUID(), name, owner_id: owner, revision: crypto.randomUUID(),
+    shared: i === 2, videos: 1, photos: 1, cover: null,
+  }));
+  const links = { video: [[0, 1], [], []], photo: [[0, 1], [], []] };
+  const changes = [];
+  let fail = false;
+  let large = false;
+  let requests = 0;
+  let alternate = false;
+  const pattern = 'https://upload-test.supabase.co/**';
+  const handler = async route => {
+    const url = new URL(route.request().url());
+    const op = url.pathname.split('/').pop();
+    const params = url.searchParams;
+    const respond = json => route.fulfill({ json });
+    const offset = Number(params.get('offset'));
+    if (op === 'shared_media_ids') return respond([rows[2].id]);
+    if (op === 'album_summary') return respond(albums);
+    if (op === 'videos' || op === 'photos') {
+      if (!large) return respond(rows);
+      requests++;
+      return respond(Array.from({ length: offset ? 1 : 250 }, (_, i) => ({ ...rows[0], id: 'id' + (offset + i) })));
+    }
+    if (op === 'album_items') {
+      if (alternate) return respond([]);
+      assert.equal(params.get('media_albums.owner_id'), 'eq.' + owner);
+      const kind = params.has('video_id') ? 'video' : 'photo';
+      const col = kind + '_id';
+      if (large) {
+        requests++;
+        return respond(Array.from({ length: offset ? 1 : 250 }, (_, i) => ({
+          [col]: 'id' + (offset + i), media_albums: albums[0],
+        })));
+      }
+      const matches = links[kind].flatMap((list, i) => list.map(index => ({
+        [col]: rows[i].id, media_albums: albums[index],
+      })));
+      matches.push({ [col]: rows[1].id, media_albums: { ...albums[0], owner_id: 'guest', name: 'Foreign' } });
+      return respond(matches.filter(item => params.get(col) === 'not.is.null' || params.get(col).includes(item[col])));
+    }
+    if (op === 'manage_album') {
+      const { p_action: action, p_data: data } = route.request().postDataJSON();
+      if (fail) {
+        fail = false;
+        return route.fulfill({ status: 403, json: { message: 'Album unavailable or access denied' } });
+      }
+      changes.push({ action, data });
+      if (action === 'create') albums.push({ ...albums[0], name: data.name, id: crypto.randomUUID() });
+      for (const { kind, id } of data.items) {
+        const target = links[kind][rows.findIndex(item => item.id === id)];
+        if (action === 'remove') target.splice(target.indexOf(albums.findIndex(a => a.id === data.id)), 1);
+        else for (const dest of data.albums ?? [albums.at(-1)]) {
+          const index = albums.findIndex(a => a.id === dest.id);
+          assert.ok(index >= 0);
+          if (albums[index].shared) assert.equal(dest.confirmShared, true);
+          if (!target.includes(index)) target.push(index);
+        }
+      }
+      return respond(albums[0].id);
+    }
+    return respond([]);
+  };
+  await page.route(pattern, handler);
+  const open = async name => {
+    await button('Actions for ' + name).click();
+    const labels = await page.getByRole('menuitem').allTextContents();
+    assert.deepEqual(labels.slice(2, 5), ['Rename', 'Add to Album', 'Share']);
+    await menu('Add to Album').click();
+    await dialog.getByText('Home', { exact: true }).waitFor();
+  };
+  const save = () => dialog.getByRole('button', { name: 'Add to Album', exact: true }).click();
+  const gallery = kind => page.goto(base + '/tests/media-collections.html?' + kind);
+  for (const kind of ['video', 'photo']) {
+    await gallery(kind);
+    await button('2 albums for Lake').waitFor();
+    assert.equal(await filter.inputValue(), 'all');
+    assert.deepEqual(await filter.locator('option').allTextContents(),
+      ['All Media (3)', 'Not in Albums (1)', 'In Albums (1)']);
+    assert.ok(await filter.evaluate(el => el.getBoundingClientRect().right <= window.innerWidth));
+    await button('Actions for Guest').click();
+    assert.equal(await menu('Add to Album').count(), 0);
+    await page.keyboard.press('Escape');
+    await button('Select').click();
+    await button('Select all shown').click();
+    await filter.selectOption('in');
+    await button('Select').waitFor();
+    assert.equal(await page.locator('.mg-card').count(), 1);
+    await page.getByLabel('Search', { exact: true }).fill('Sun');
+    assert.deepEqual(await filter.locator('option').allTextContents(),
+      ['All Media (1)', 'Not in Albums (1)', 'In Albums (0)']);
+    await page.getByLabel('Search', { exact: true }).fill('');
+    await button('2 albums for Lake').click();
+    assert.equal(await dialog.getByRole('link', { name: 'Home' }).getAttribute('href'), '#/albums?id=' + albums[0].id);
+    assert.equal(await dialog.getByText('Foreign').count(), 0);
+    await button('Add to Album').click();
+    await dialog.getByText('Already added').first().waitFor();
+    assert.equal(await dialog.getByRole('checkbox', { disabled: true }).count(), 2);
+    await button('Cancel').click();
+    await filter.selectOption('none');
+    await page.reload();
+    await button('Actions for Sun').waitFor();
+    assert.equal(await filter.inputValue(), 'none');
+    await open('Sun');
+    await dialog.getByText('Home', { exact: true }).click();
+    await dialog.getByText('Team', { exact: true }).click();
+    const before = changes.length;
+    await save();
+    await confirm.waitFor();
+    assert.equal(changes.length, before);
+    await button('Add and share').click();
+    await button('Actions for Sun').waitFor({ state: 'hidden' });
+    assert.deepEqual(links[kind][1], [0, 2]);
+    await filter.selectOption('in');
+    for (const [n, name] of [[2, 'Team'], [1, 'Home']]) {
+      await button(n + (n === 1 ? ' album' : ' albums') + ' for Sun').click();
+      await button('Remove from ' + name).click();
+      if (n === 2) {
+        await confirm.getByRole('button', { name: 'Cancel' }).click();
+        assert.equal(links[kind][1].length, 2);
+        await button('Remove from ' + name).click();
+      }
+      await confirm.getByRole('button', { name: 'Remove from Album' }).click();
+    }
+    await button('Actions for Sun').waitFor({ state: 'hidden' });
+    await filter.selectOption('none');
+    await button('Actions for Sun').waitFor();
+    if (kind === 'photo') await filter.selectOption('all');
+  }
+  if (width === 1366) {
+    alternate = true;
+    await gallery('video#alternate-account');
+    await button('Actions for Guest').waitFor();
+    assert.equal(await filter.inputValue(), 'all');
+    assert.equal(await page.locator('.album-badge').count(), 0);
+    alternate = false;
+  }
+  await gallery('video');
+  await button('Actions for Sun').waitFor();
+  assert.equal(await filter.inputValue(), 'none');
+  await filter.selectOption('all');
+  await page.getByLabel('Filter media by privacy').selectOption('private');
+  await button('Select').click();
+  await button('Select all shown').click();
+  await button('Add to Album').click();
+  await dialog.getByText('1 of 2 already added').first().waitFor();
+  await dialog.getByText('Home', { exact: true }).click();
+  fail = true;
+  await save();
+  await dialog.getByRole('alert').waitFor();
+  assert.ok(await dialog.getByRole('checkbox', { name: /Home/ }).isChecked());
+  await save();
+  await button('1 album for Sun').waitFor();
+  await open('Sun');
+  await dialog.getByText('Create New Album').click();
+  await dialog.getByLabel('Album name').fill('Winter');
+  await save();
+  await button('2 albums for Sun').waitFor();
+  assert.equal(changes.at(-1).action, 'create');
+  assert.deepEqual(changes.at(-1).data.items, [{ kind: 'video', id: rows[1].id }]);
+  if (width === 1366) {
+    await filter.selectOption('in');
+    await button('Select').click();
+    await button('Select all shown').click();
+    await page.getByText('2 selected · 2.0 KB').waitFor();
+    // Another tab removes the last memberships while the gallery has a selection.
+    const otherTab = await page.context().newPage();
+    await otherTab.route(base + '/sync.html', route => route.fulfill({ contentType: 'text/html', body: '<body></body>' }));
+    await otherTab.goto(base + '/sync.html');
+    links.video[1] = [];
+    await otherTab.evaluate(async () => {
+      const { notifyLibraryChange } = await import('/src/lib/albumSync.ts');
+      notifyLibraryChange();
+    });
+    await page.getByText('1 selected · 1.0 KB').waitFor();
+    await otherTab.close();
+    await button('Cancel').click();
+    await filter.selectOption('all');
+    await button('2 albums for Lake').click();
+    await dialog.getByRole('link', { name: 'Home' }).click();
+    await page.waitForURL(url => url.hash === '#/albums?id=' + albums[0].id);
+    large = true;
+    const totals = await page.evaluate(async id => {
+      const { libraryData } = await import('/src/lib/galleryAlbums.ts');
+      const [media, albums] = await libraryData('photo', id, []);
+      return [media.length, albums.size];
+    }, owner);
+    assert.deepEqual(totals, [251, 251]);
+    assert.equal(requests, 4);
+  }
+  await page.unroute(pattern, handler);
+}

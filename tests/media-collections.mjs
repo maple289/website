@@ -1,3 +1,4 @@
+import { testGalleryAlbums } from './gallery-albums.mjs';
 import { ZipReader, Uint8ArrayReader, TextWriter } from '@zip.js/zip.js';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
@@ -17,11 +18,13 @@ try {
     [844, 390],
     [768, 1024],
   ]) {
-    const page = await browser.newPage({ viewport: { width, height }, hasTouch: width < 1100 });
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 1100 });
+    const page = await context.newPage();
     page.setDefaultTimeout(25000);
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route('https://fonts.googleapis.com/**', (route) => route.abort());
+    await testGalleryAlbums(page, base, owner, width);
     const button = (name) => page.getByRole('button', { name, exact: true });
     const check = (name) => page.getByRole('checkbox', { name: 'Select ' + name });
     const rows = ['One', 'Two', 'Shared'].map((file_name, i) => ({
@@ -344,7 +347,7 @@ try {
     );
     assert.deepEqual(errors, []);
     console.log('PASS', process.env.BROWSER_CHANNEL || engine, width, height);
-    await page.close();
+    await context.close();
   }
 } finally {
   await browser.close();

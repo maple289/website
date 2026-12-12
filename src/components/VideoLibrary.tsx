@@ -1,3 +1,7 @@
+import { watchLibraryChanges } from '@/lib/albumSync';
+import { GalleryAlbumDialog } from './GalleryAlbums';
+import { useGalleryAlbums } from '@/hooks/useGalleryAlbums';
+import { libraryData, type Memberships } from '@/lib/galleryAlbums';
 import { BulkMediaActions } from './BulkMediaActions';
 import { useMediaSelection } from '@/hooks/useMediaSelection';
 import { SelectButton, Selectable } from './MediaSelection';
@@ -19,6 +23,7 @@ import { useAuth } from '@/hooks/useAuth';
 
 export function VideoLibrary({ searchTerm }: { searchTerm: string }) {
   const { user } = useAuth();
+  const [membership, setMembership] = useState<Memberships>(new Map());
   const loadVersion = useRef(0);
   const [videos, setVideos] = useState<Video[]>([]);
   const [loading, setLoading] = useState(true);
@@ -42,14 +47,16 @@ export function VideoLibrary({ searchTerm }: { searchTerm: string }) {
     if (version !== loadVersion.current) return;
     if (shareError) { setError('Could not load shared videos.'); setLoading(false); return; }
     const ids = Array.isArray(shared) ? shared.filter((id: unknown) => typeof id === 'string' && /^[a-f0-9-]{36}$/i.test(id)) : [];
-    const query = supabase.from('videos').select('*');
-    const { data, error } = await (ids.length ? query.or(`owner_id.eq.${user.id},id.in.(${ids.join(',')})`) : query.eq('owner_id', user.id)).order('created_at', { ascending: false });
-    if (version !== loadVersion.current) return;
-    if (error) {
+    try {
+      const [data, links] = await libraryData('video', user.id, ids);
+      if (version !== loadVersion.current) return;
+      setError(null);
+      setMembership(links);
+      setVideos(data);
+      setPlayingVideo(current => current && !data.some(v => v.id === current.id) ? null : current);
+    } catch {
+      if (version !== loadVersion.current) return;
       setError('Could not load your videos.');
-    } else {
-      setVideos(data ?? []);
-      setPlayingVideo(current => current && !data?.some(v => v.id === current.id) ? null : current);
     }
     setLoading(false);
   }, [user]);
@@ -58,8 +65,9 @@ export function VideoLibrary({ searchTerm }: { searchTerm: string }) {
   useEffect(() => {
     const changed = () => { void load(true); };
     const refresh = () => { void load(true); };
+    const stopWatching = watchLibraryChanges(changed);
     window.addEventListener('media-access-changed', changed); window.addEventListener('focus', refresh);
-    return () => { window.removeEventListener('media-access-changed', changed); window.removeEventListener('focus', refresh); };
+    return () => { stopWatching(); window.removeEventListener('media-access-changed', changed); window.removeEventListener('focus', refresh); };
   }, [load, user?.id]);
 
   // Auto-refresh while any video is still processing
@@ -76,9 +84,11 @@ export function VideoLibrary({ searchTerm }: { searchTerm: string }) {
   }, [load]);
 
   const view = useGalleryView(videos, searchTerm);
-  const filteredVideos = view.visible;
+  const albums = useGalleryAlbums(view.visible, user?.id, 'video', membership);
+  const filteredVideos = albums.visible;
+  const constrained = !!searchTerm || view.filter !== 'all' || albums.filter !== 'all';
   const selection = useMediaSelection(filteredVideos.map(item => ({ kind: 'video', item })),
-    JSON.stringify([user?.id, searchTerm, view.sort, view.filter]));
+    JSON.stringify([user?.id, searchTerm, view.sort, view.filter, albums.filter]));
 
   const confirmDelete = (video: Video) => {
     if (!user) return;
@@ -93,11 +103,13 @@ export function VideoLibrary({ searchTerm }: { searchTerm: string }) {
   };
 
   return (
-    <FileDropArea mediaKind="video" appearance="media" message="Drop videos here to upload" enabled={!!user && !showUpload && !editingVideo && !playingVideo && !deletingVideo} onFiles={(files) => { setDroppedFiles(files); setShowUpload(true); }}>
+    <FileDropArea mediaKind="video" appearance="media" message="Drop videos here to upload" enabled={!!user && !albums.task && !showUpload && !editingVideo && !playingVideo && !deletingVideo} onFiles={(files) => { setDroppedFiles(files); setShowUpload(true); }}>
     <div className="mg-page">
-      <GalleryToolbar title="My Videos" scope="Personal & Shared Library" subtitle={`${filteredVideos.length} ${filteredVideos.length === 1 ? 'video' : 'videos'} · Your uploads and videos shared with you or your groups.`} view={view} allowFilter actions={<><SelectButton selection={selection}/>
+      <GalleryToolbar title="My Videos" scope="Personal & Shared Library" subtitle={`${filteredVideos.length} ${filteredVideos.length === 1 ? 'video' : 'videos'} · Your uploads and videos shared with you or your groups.`} view={view} albums={albums} allowFilter actions={<><SelectButton selection={selection}/>
         <button onClick={() => { setDroppedFiles([]); setShowUpload(true); }} className="fluent-primary mg-upload"><Upload size={18} />Upload video</button>
       </>} />
+      {albums.task && <GalleryAlbumDialog task={albums.task} albums={albums.card(albums.task.rows[0])}
+        close={() => albums.setTask(undefined)} saved={() => { albums.setTask(undefined); void load(true); }} />}
       <BulkMediaActions selection={selection} deleted={done=>setVideos(prev=>prev.filter(v=>!done.has('video:'+v.id)))} refresh={() => load(true)}/>
       {error && <GalleryError message={error} onRetry={() => void load()} />}
 
@@ -108,9 +120,9 @@ export function VideoLibrary({ searchTerm }: { searchTerm: string }) {
       ) : !error && filteredVideos.length === 0 ? (
         <div className="mg-empty rounded-2xl border border-dashed py-20 text-center">
           <Library className="mx-auto mb-3 text-[#555]" size={36} />
-          <p className="text-base font-medium text-[#aaa]">{searchTerm ? 'No matching videos' : 'Your library is empty'}</p>
-          <p className="mt-1 text-sm text-[#888]">{searchTerm ? 'Try a different search.' : 'Upload your first video to get started.'}</p>
-          {!searchTerm && <button onClick={() => { setDroppedFiles([]); setShowUpload(true); }} className="mt-5 flex items-center gap-2 rounded-xl fluent-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 mx-auto"><Plus size={18} /> Upload video</button>}
+          <p className="text-base font-medium text-[#aaa]">{constrained ? 'No matching videos' : 'Your library is empty'}</p>
+          <p className="mt-1 text-sm text-[#888]">{constrained ? 'Try a different search or filter.' : 'Upload your first video to get started.'}</p>
+          {!constrained && <button onClick={() => { setDroppedFiles([]); setShowUpload(true); }} className="mt-5 flex items-center gap-2 rounded-xl fluent-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 mx-auto"><Plus size={18} /> Upload video</button>}
         </div>
       ) : (
         <div className="mg-grid" data-density={view.density}>
@@ -118,6 +130,7 @@ export function VideoLibrary({ searchTerm }: { searchTerm: string }) {
             <Selectable key={v.id} row={{ kind: 'video', item: v }} selection={selection}>
             <MediaVideoCard
               video={v}
+              albums={albums.card({ kind: 'video', item: v })}
               onPlay={() => setPlayingVideo(v)}
               onEdit={() => setEditingVideo(v)}
               onDelete={() => confirmDelete(v)}

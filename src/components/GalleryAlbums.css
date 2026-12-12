@@ -1,0 +1,50 @@
+.album-mini {
+  position: relative;
+  flex: 0 0 48px;
+  height: 48px;
+  border-radius: 10px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: #eaf0f6;
+}
+.album-mini .mg-image { position: absolute; inset: 0; object-fit: cover; }
+.album-details { display: grid; min-width: 0; font-weight: 400; color: #52657a; overflow-wrap: anywhere; }
+.album-details strong { color: #223348; font-size: 14px; }
+.chat-dialog .chat-check:has(.album-details) {
+  margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid #e2e8f0;
+}
+.chat-check:has(.album-details) input { flex-shrink: 0; }
+@media (max-width: 560px) {
+  .mg-toolbar-controls:has(.mg-album-filter) .mg-select-label { min-width: 0; flex: 1 1 40%; }
+  .mg-toolbar-controls .mg-select-label.mg-album-filter { flex-basis: 60%; }
+}
+
+.mg-status-row:has(.album-badge), .album-title, .album-membership {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.mg-status-row:has(.album-badge) { flex-wrap: wrap; }
+.album-badge {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 30px;
+  border-radius: 12px;
+  color: #1d4ed8;
+  background: #eff6ff;
+  font-size: 12px;
+  font-weight: 600;
+}
+.album-membership + .album-membership { border-top: 1px solid #e2e8f0; }
+.album-membership a { color: #1d4ed8; padding-block: 12px; overflow-wrap: anywhere; }
+.album-membership button { flex: 0 0 auto; max-width: 50%; color: #be123c; }
+.album-badge:focus-visible, .album-membership a:focus-visible { outline: 3px solid #0369a1; }
+@media (pointer: coarse) { .album-badge { min-height: 44px; } }

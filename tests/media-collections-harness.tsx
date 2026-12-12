@@ -10,7 +10,9 @@ import { supabase } from '@/lib/supabase';
 
 import '@/index.css';
 import '@/components/MediaGallery.css';
-const owner = '11111111-1111-4111-8111-111111111111';
+const owner = location.hash === '#alternate-account'
+  ? '22222222-2222-4222-8222-222222222222'
+  : '11111111-1111-4111-8111-111111111111';
 const user = {
   id: owner,
   email: 'fixture@example.test',

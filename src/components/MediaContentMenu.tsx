@@ -1,5 +1,5 @@
 import { useContext, useRef, useState } from 'react';
-import { Download, Eye, Globe, Link, Lock, Pencil, Share2, Trash2 } from 'lucide-react';
+import { Download, Eye, FolderPlus, Globe, Link, Lock, Pencil, Share2, Trash2 } from 'lucide-react';
 import { AuthContext } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { resolveBucketPath } from '@/lib/storageSettings';
@@ -15,8 +15,8 @@ import { EditPhotoModal } from './EditPhotoModal';
 import { MediaShareModal } from './MediaShareModal';
 import { sharedImageUrl } from '@/lib/sharedMedia';
 
-export function MediaContentMenu({ kind, item, onPreview, onEdit, onDelete, onChanged }: {
-  kind: 'video' | 'photo'; item: Video | Photo; onPreview: () => void; onEdit?: () => void; onDelete?: () => void; onChanged?: () => void;
+export function MediaContentMenu({ kind, item, onPreview, onEdit, onDelete, onAddToAlbum, onChanged }: {
+  kind: 'video' | 'photo'; item: Video | Photo; onPreview: () => void; onEdit?: () => void; onDelete?: () => void; onAddToAlbum?: () => void; onChanged?: () => void;
 }) {
   const user = useContext(AuthContext)?.user;
   const owned = !!user && user.id === item.owner_id;
@@ -65,6 +65,7 @@ export function MediaContentMenu({ kind, item, onPreview, onEdit, onDelete, onCh
   if (owned) actions.push(
     { id: 'edit', label: 'Edit', icon: <Pencil size={16} />, disabled: busy, run: () => onEdit ? onEdit() : setDialog('edit') },
     { id: 'rename', label: 'Rename', icon: <Pencil size={16} />, disabled: busy, run: () => setDialog('rename') },
+    ...(ready && onAddToAlbum ? [{ id: 'album', label: 'Add to Album', icon: <FolderPlus size={16} />, disabled: busy, run: onAddToAlbum }] : []),
     { id: 'share', label: 'Share', icon: <Share2 size={16} />, disabled: busy, run: () => setDialog('share') },
     { id: 'visibility', label: item.visibility === 'public' ? 'Make private' : 'Make public', icon: item.visibility === 'public' ? <Lock size={16} /> : <Globe size={16} />, disabled: busy, run: () => {
       if (item.visibility === 'public') void requestDelete({ title: 'Remove public access', message: `Make "${item.file_name}" private?`, details: 'This item will leave the public library. Temporary links remain valid until revoked or expired.', confirmLabel: 'Make private', onConfirm: visibility });

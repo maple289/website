@@ -86,7 +86,12 @@ console.log('PASS additive media grants, visibility, concurrency and ownership')
 const id = await manage('create', { name: 'A', items });
 await manage('create', { name: 'B' });
 const original = await albums();
+const personalItems = () => sql(`SELECT i.video_id, i.photo_id, a.name
+  FROM album_items i JOIN media_albums a ON a.id = i.album_id
+  WHERE a.owner_id = auth.uid()`);
 await manage('add', { albums: original, items });
+assert.equal((await personalItems()).length, 4);
+assert.equal(new Set((await personalItems()).map(row => row.video_id || row.photo_id)).size, 2);
 await assert.rejects(manage('delete', original[1]), /changed/);
 assert.deepEqual(
   (await albums()).map((a) => [+a.photos, +a.videos]),
@@ -99,13 +104,19 @@ await manage('cover', { ...(await albums())[0], items: [items[1]] });
 assert.equal((await albums())[0].video_id, video);
 await actor(other);
 assert.equal((await albums()).length, 0);
+assert.equal((await personalItems()).length, 0);
+assert.equal((await sql('SELECT * FROM album_items')).length, 0);
 await assert.rejects(manage('edit', { id, name: 'X' }), /denied/);
 await assert.rejects(manage('create', { name: 'X', items }), /denied/);
 assert.equal((await albums()).length, 0);
 await actor(owner);
 await manage('remove', { ...(await albums())[1], items: [items[0]] });
+assert.equal((await personalItems()).length, 3);
 assert.equal(+(await albums())[1].photos, 0);
 await manage('delete', (await albums())[1]);
+assert.equal((await personalItems()).length, 2);
+assert.equal((await sql('SELECT * FROM photos')).length, 1);
+assert.equal((await sql('SELECT * FROM videos')).length, 1);
 const album = async () => (await albums())[0];
 const guest = randomUUID();
 await db.exec("RESET ROLE; INSERT INTO profiles(id) VALUES ('" + guest + "')");
@@ -121,6 +132,9 @@ await assert.rejects(share([], [], stale), /changed/);
 await assert.rejects(manage('add', { albums: [await album()], items }), /Confirm/);
 await actor(guest);
 assert.equal((await album()).videos, 1);
+assert.equal((await personalItems()).length, 0);
+await assert.rejects(manage('remove', { ...(await album()), items }), /denied/);
+await assert.rejects(manage('add', { albums: [{ ...(await album()), confirmShared: true }], items }), /denied/);
 const page = (filter, search = '', offset = 0) =>
   sql('SELECT * FROM album_media_page($1,$2,$3,$4)', [id, filter, search, offset]);
 assert.equal((await page('all')).length, 2);
@@ -146,6 +160,7 @@ const child = listing.entries.find((e) => e.name === 'photo.jpg').relative;
 assert.equal((await read(child)).photo_id, photo);
 await actor(owner);
 await manage('remove', { ...(await album()), items: [items[0]] });
+assert.equal((await personalItems()).some(row => row.photo_id === photo), false);
 await actor(guest);
 assert.equal((await sql('SELECT * FROM photos')).length, 0);
 await actor(owner);
@@ -198,6 +213,7 @@ assert.equal((await sql('SELECT * FROM videos')).length, 1);
 await sql('DELETE FROM videos WHERE id=$1', [video]);
 await actor(owner);
 assert.equal((await albums())[0].photo_id, photo);
+assert.equal((await personalItems()).length, 1);
 console.log(
   'PASS private mixed albums, duplicate prevention, stale updates, isolation, membership and cover cleanup',
 );

@@ -1,5 +1,11 @@
 # Delete-action inventory
 
+The personal gallery album badge and album bulk toolbar share `useAlbumRemoval`.
+The confirmation names the album and item or selected count. Only its guarded
+`onConfirm` calls `manage_album` with the remove action, album revision and typed IDs.
+Removing a membership ends access through that album, including its link snapshot.
+Originals, other memberships and independent grants remain. Add to Album never removes items.
+
 File Manager Delete moves the selection to Trash; Shift+Delete, Shift-click on
 the bulk Delete button, and holding Shift when choosing the menu's Delete action
 request permanent deletion through the same shared confirmation. The menu label

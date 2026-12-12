@@ -1,3 +1,4 @@
+import { useAlbumRemoval } from '@/hooks/useAlbumRemoval';
 import { MediaShareModal } from './MediaShareModal';
 import { TaskModal } from './TaskModal';
 import { downloadMedia } from '@/lib/mediaDownload';
@@ -102,19 +103,9 @@ export function BulkMediaActions({
     selection.cancel();
     void refresh();
   }
+  const removeFromAlbum = useAlbumRemoval();
   function remove() {
-    if (!album || !owned) return;
-    void requestDelete({
-      title: 'Remove from Album',
-      message: 'Remove ' + rows.length + ' selected items from “' + album.name + '”?',
-      details: 'The originals and other album memberships will be preserved. Access through this album ends.',
-      confirmLabel: 'Remove from Album',
-      processingLabel: 'Removing…',
-      onConfirm: async () => {
-        await manageAlbum('remove', { ...albumRef(album), items: mediaRefs(rows) });
-        saved();
-      },
-    });
+    if (album && owned) removeFromAlbum(album, rows, saved);
   }
   function confirmDelete() {
     if (!user || !owned || !rows.length) return;

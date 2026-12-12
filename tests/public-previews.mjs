@@ -15,7 +15,13 @@ try{
     const click=async name=>page.getByRole('button',{name,exact:true}).click();
     await page.goto(base+'/tests/public-previews.html');await img('Public video');
     await page.reload();await img('Public video');
-    await click('Simulate failed video image');await page.getByRole('img',{name:'Public video',exact:true}).waitFor({state:'detached'});
+    // The old poster unmounts before the replacement request. Wait for the
+    // simulated rejection itself so sign-in exercises the failed-image retry.
+    const rejected = page.waitForResponse(response => response.status() === 403 &&
+      new URL(response.url()).searchParams.get('path')?.includes('/retry-'));
+    await click('Simulate failed video image');
+    await rejected;
+    await page.getByRole('img',{name:'Public video',exact:true}).waitFor({state:'detached'});
     await click('Fixture sign in');await img('Public video');
     await click('Fixture sign out');await img('Public video');
     for(let i=0;i<2;i++){await click('Fixture sign in');await img('Public video');await click('Fixture sign out');await img('Public video');}

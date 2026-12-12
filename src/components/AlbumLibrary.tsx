@@ -1,3 +1,4 @@
+import { watchLibraryChanges } from '@/lib/albumSync';
 import { SelectButton, Selectable } from './MediaSelection';
 import { BulkMediaActions } from './BulkMediaActions';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -61,12 +62,14 @@ export function AlbumLibrary({ search }: { search: string }) {
     }
     changed();
     window.addEventListener('hashchange', changed);
+    const stopWatching = watchLibraryChanges(changed);
     window.addEventListener('media-access-changed', changed);
     window.addEventListener('focus', changed);
     const timer = window.setInterval(() => {
       if (shared && !document.hidden) void refresh();
     }, 30000);
     return () => {
+      stopWatching();
       window.clearInterval(timer);
       requestVersion.current++;
       window.removeEventListener('hashchange', changed);

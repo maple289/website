@@ -4,6 +4,18 @@ Docker and Compose builds enable Select and My Albums by default. Set `VITE_MEDI
 
 ## How to use it
 
+### Organize a personal gallery
+
+My Videos and My Photos each remember an **Albums** filter per signed-in account in this browser. The default **All Media** includes direct and group shares. **Not in Albums** and **In Albums** apply only to your own uploads. Counts include search and privacy filters and count each item once. The two organization counts exclude incoming shares, so their sum can be smaller than All Media. A filter change clears the active selection. Clearing browser storage resets these preferences.
+
+Choose **Add to Album** under Rename on a photo or ready video you own. The same dialog handles a bulk selection. It shows album covers, totals, sharing status and how many selected items each album already contains. Fully populated destinations are checked and locked. Clearing a destination simply skips it. **Create New Album** creates a private collection and adds the items together. Shared destinations require explicit confirmation.
+
+The numbered album button beside a photo title or video status opens **Manage Albums**. Follow an album name to open it. **Remove from Album** requires confirmation and affects only that membership. The original, other memberships and independent sharing remain. Select mode captures card taps for selection.
+
+The galleries read authorized media and owner-filtered memberships in parallel, in pages of 250. Shared or selected IDs travel in batches of up to 80. The gallery still renders the filtered list locally. Saves refresh the current view and signal other browser tabs without sending media or account details. Focus and navigation refresh the data. Other devices do not receive a live push. The existing database transaction checks revisions, ownership and sharing, and skips duplicate membership inserts. No new migrations, storage objects or quota changes are required.
+
+### Selection and album controls
+
 With `VITE_MEDIA_COLLECTIONS=true` at build time, choose **Select** beside the gallery controls. Click or tap cards, or move focus to their checkboxes and press Space. Select all shown operates on the current filter, search and page. The bottom toolbar on touch screens scrolls in short landscape viewports. Escape leaves selection when no modal or menu owns input. Task and confirmation dialogs keep their explicit Close or Cancel rules.
 
 **My Albums** opens private collections. Choose **Add media** from an album’s menu or open the album and use **Add media**. Search your photos and ready videos, select both types together, then confirm the count. Existing members are marked **Already added**. Changing the search, type or page resets the selection. To add media to several albums or create a new album from a selection, use **Select** and **Add to Album** in My Videos or My Photos.
@@ -42,7 +54,14 @@ Apply these files in order through the existing migration runner. They use the p
 
 The existing `temporary-share` Edge Function accepts an album on POST and paged membership IDs on GET. Individual files, videos, photos and folders retain their existing protocol. The existing `delete-photo`, `delete-video`, `serve-media` and `serve-shared-image` endpoints remain in use.
 
-## Changed files
+## Personal album integration files and checks
+
+- Gallery controls, cards and dialogs in `src/components/` include `VideoLibrary.tsx`, `PhotoLibrary.tsx`, `GalleryToolbar.tsx`, `MediaVideoCard.tsx`, `MediaContentMenu.tsx`, `GalleryAlbums.tsx`, `GalleryAlbums.css`, `AddToAlbum.tsx`, `AlbumLibrary.tsx` and `BulkMediaActions.tsx`.
+- Selection and guarded removal use `src/hooks/useGalleryAlbums.ts` and `src/hooks/useAlbumRemoval.ts`. Queries and cross-tab notifications use `src/lib/galleryAlbums.ts`, `src/lib/albumSync.ts`, `src/lib/mediaAlbums.ts` and `src/lib/deleteMedia.ts`.
+- Test files in `tests/` include `gallery-albums.mjs`, `media-collections.mjs`, `media-collections-harness.tsx`, `media-albums-db.mjs` and `public-previews.mjs`. Run `node scripts/run-ui-regressions.mjs media-collections public-previews` and `node tests/media-albums-db.mjs` with local fixtures. The 251-item fixture requires two media pages and two membership pages. Browser tests simulate the REST responses. The database suite applies the migrations to isolated PostgreSQL and checks actual policies, revisions, uniqueness, removals and cascades. The public preview test waits for the simulated image rejection before checking sign-in recovery.
+- Safety notes are in `DELETE_SAFETY.md` and `MODAL_SAFETY.md`. The code graph is under `graphify-out/`. This update uses the existing schema and build flag. To roll back the interface, redeploy the previous frontend. Memberships remain valid.
+
+## Original collections implementation files
 
 - Build and test integration in `Dockerfile`, `compose.yml`, `package.json`, `package-lock.json`, `scripts/run-core-regressions.mjs` and `scripts/run-ui-regressions.mjs`. ZIP library pinned to `@zip.js/zip.js` 2.25.1.
 - Routing and controller in `src/App.tsx` and `src/hooks/useMediaSelection.ts`.
@@ -52,7 +71,7 @@ The existing `temporary-share` Edge Function accepts an album on POST and paged 
 - Under `tests/` the files are `media-albums-db.mjs`, `media-album-storage-db.mjs`, `temporary-album-link.mjs`, `media-collections.html`, `media-collections-harness.tsx` and `media-collections.mjs`.
 - This report and the generated Graphify map, report, cache and manifests under `graphify-out/`.
 
-## Verification
+## Original collections verification
 
 Tests use synthetic accounts and objects in isolated PostgreSQL via PGlite, local HTTP fixtures, the actual Edge handler with fixture transports, and Playwright. No production content was tested or changed.
 

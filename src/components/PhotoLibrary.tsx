@@ -1,3 +1,7 @@
+import { watchLibraryChanges } from '@/lib/albumSync';
+import { GalleryAlbumDialog, AlbumBadge } from './GalleryAlbums';
+import { useGalleryAlbums } from '@/hooks/useGalleryAlbums';
+import { libraryData, type Memberships } from '@/lib/galleryAlbums';
 import { BulkMediaActions } from './BulkMediaActions';
 import { useMediaSelection } from '@/hooks/useMediaSelection';
 import { SelectButton, Selectable } from './MediaSelection';
@@ -22,6 +26,7 @@ import { useAuth } from '@/hooks/useAuth';
 
 export function PhotoLibrary({ searchTerm }: { searchTerm: string }) {
   const { user } = useAuth();
+  const [membership, setMembership] = useState<Memberships>(new Map());
   const loadVersion = useRef(0);
   const { requestDelete } = useDeleteConfirmation();
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -44,11 +49,16 @@ export function PhotoLibrary({ searchTerm }: { searchTerm: string }) {
     if (version !== loadVersion.current) return;
     if (shareError) { setError('Could not load shared photos.'); setLoading(false); return; }
     const ids = Array.isArray(shared) ? shared.filter((id: unknown) => typeof id === 'string' && /^[a-f0-9-]{36}$/i.test(id)) : [];
-    const query = supabase.from('photos').select('*');
-    const { data, error: loadError } = await (ids.length ? query.or(`owner_id.eq.${user.id},id.in.(${ids.join(',')})`) : query.eq('owner_id', user.id)).order('created_at', { ascending: false });
-    if (version !== loadVersion.current) return;
-    setError(loadError ? 'Could not load your photos.' : null);
-    if (!loadError) setPhotos(data ?? []);
+    try {
+      const [data, links] = await libraryData('photo', user.id, ids);
+      if (version !== loadVersion.current) return;
+      setError(null);
+      setMembership(links);
+      setPhotos(data);
+    } catch {
+      if (version !== loadVersion.current) return;
+      setError('Could not load your photos.');
+    }
     setLoading(false);
   }, [user]);
 
@@ -56,8 +66,9 @@ export function PhotoLibrary({ searchTerm }: { searchTerm: string }) {
   useEffect(() => {
     const changed = () => { void load(true); };
     const refresh = () => { void load(true); };
+    const stopWatching = watchLibraryChanges(changed);
     window.addEventListener('media-access-changed', changed); window.addEventListener('focus', refresh);
-    return () => { window.removeEventListener('media-access-changed', changed); window.removeEventListener('focus', refresh); };
+    return () => { stopWatching(); window.removeEventListener('media-access-changed', changed); window.removeEventListener('focus', refresh); };
   }, [load, user?.id]);
 
   useEffect(() => {
@@ -67,9 +78,11 @@ export function PhotoLibrary({ searchTerm }: { searchTerm: string }) {
   }, [load]);
 
   const view = useGalleryView(photos, searchTerm);
-  const filteredPhotos = view.visible;
+  const albums = useGalleryAlbums(view.visible, user?.id, 'photo', membership);
+  const filteredPhotos = albums.visible;
+  const constrained = !!searchTerm || view.filter !== 'all' || albums.filter !== 'all';
   const selection = useMediaSelection(filteredPhotos.map(item => ({ kind: 'photo', item })),
-    JSON.stringify([user?.id, searchTerm, view.sort, view.filter]));
+    JSON.stringify([user?.id, searchTerm, view.sort, view.filter, albums.filter]));
 
   const remove = (photo: Photo) => {
     if (!user) return;
@@ -86,32 +99,42 @@ export function PhotoLibrary({ searchTerm }: { searchTerm: string }) {
   const { viewingIndex, openPhoto, closePhoto, onPhotoChange } = usePhotoViewerHistory(filteredPhotos, 'library');
 
   return (
-    <FileDropArea mediaKind="photo" appearance="media" message="Drop photos here to upload" enabled={!!user && !showUpload && !editingPhoto && viewingIndex === null} onFiles={(files) => { setDroppedFiles(files); setShowUpload(true); }}>
+    <FileDropArea mediaKind="photo" appearance="media" message="Drop photos here to upload" enabled={!!user && !albums.task && !showUpload && !editingPhoto && viewingIndex === null} onFiles={(files) => { setDroppedFiles(files); setShowUpload(true); }}>
     <div className="mg-page">
-      <GalleryToolbar title="My Photos" scope="Personal & Shared Library" subtitle={`${filteredPhotos.length} ${filteredPhotos.length === 1 ? 'photo' : 'photos'} · Your uploads and photos shared with you or your groups.`} view={view} allowFilter actions={<><SelectButton selection={selection}/>
+      <GalleryToolbar title="My Photos" scope="Personal & Shared Library" subtitle={`${filteredPhotos.length} ${filteredPhotos.length === 1 ? 'photo' : 'photos'} · Your uploads and photos shared with you or your groups.`} view={view} albums={albums} allowFilter actions={<><SelectButton selection={selection}/>
         <button onClick={() => { setDroppedFiles([]); setShowUpload(true); }} className="fluent-primary mg-upload"><Upload size={18} />Upload photo</button>
       </>} />
+      {albums.task && <GalleryAlbumDialog task={albums.task} albums={albums.card(albums.task.rows[0])}
+        close={() => albums.setTask(undefined)} saved={() => { albums.setTask(undefined); void load(true); }} />}
       <BulkMediaActions selection={selection} deleted={done=>setPhotos(prev=>prev.filter(p=>!done.has('photo:'+p.id)))} refresh={() => load(true)}/>
       {success && <div role="status" className="mb-5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">{success}</div>}
       {error && <GalleryError message={error} onRetry={() => void load()} />}
       {loading ? <div className="flex justify-center py-24"><Loader2 className="animate-spin text-blue-600" /></div> : !error && filteredPhotos.length === 0 ? (
-        <div className="mg-empty rounded-2xl border border-dashed py-24 text-center"><ImageIcon className="mx-auto mb-3 text-[#555]" size={38} /><p className="text-[#aaa]">{searchTerm ? 'No matching photos' : 'Your photo library is empty'}</p>{!searchTerm && <button onClick={() => { setDroppedFiles([]); setShowUpload(true); }} className="mx-auto mt-5 flex items-center gap-2 rounded-xl fluent-primary px-5 py-2.5 text-sm font-semibold"><Plus size={17} /> Upload photo</button>}</div>
+        <div className="mg-empty rounded-2xl border border-dashed py-24 text-center"><ImageIcon className="mx-auto mb-3 text-[#555]" size={38} /><p className="text-[#aaa]">{constrained ? 'No matching photos' : 'Your photo library is empty'}</p>{!constrained && <button onClick={() => { setDroppedFiles([]); setShowUpload(true); }} className="mx-auto mt-5 flex items-center gap-2 rounded-xl fluent-primary px-5 py-2.5 text-sm font-semibold"><Plus size={17} /> Upload photo</button>}</div>
       ) : (
         <div className="mg-grid" data-density={view.density}>
-          {filteredPhotos.map((photo, index) => (
-            <Selectable key={photo.id} row={{ kind: 'photo', item: photo }} selection={selection}>
-            <article className="mg-card">
-              <MediaContentMenu kind="photo" item={photo} onPreview={() => openPhoto(index)} onEdit={() => { setSuccess(''); setError(null); setEditingPhoto(photo); }} onDelete={() => remove(photo)} onChanged={() => void load()} />
-              <button onClick={() => openPhoto(index)} className="mg-thumbnail" aria-label={`Open ${photo.file_name}`}>
-                <StorageImage storageBucket={photo.storage_bucket} publicAccess={photo.visibility === 'public'} storagePath={photo.preview_path ?? photo.thumbnail_path ?? photo.storage_path} alt={photo.file_name} className="mg-image" loading="lazy" fallback={<ImageIcon className="mx-auto text-[#555]" />} />
-                <span className={`mg-badge mg-privacy ${photo.visibility}`}>{photo.visibility === 'public' ? <Globe size={11} /> : <Lock size={11} />}{photo.visibility === 'public' ? 'Public' : 'Private'}</span>
-              </button>
-              <div className="mg-card-body"><h3 className="mg-title" title={photo.file_name}>{photo.file_name}</h3><p className="mg-meta">{formatBytes(photo.file_size)} · {timeAgo(photo.created_at)}</p>
-                <MediaReactions mediaType="photo" mediaId={photo.id} mediaName={photo.file_name} />
-              </div>
-            </article>
-            </Selectable>
-          ))}
+          {filteredPhotos.map((photo, index) => {
+            const card = albums.card({ kind: 'photo', item: photo });
+            return (
+              <Selectable key={photo.id} row={{ kind: 'photo', item: photo }} selection={selection}>
+                <article className="mg-card">
+                  <MediaContentMenu kind="photo" item={photo} onAddToAlbum={card?.add} onPreview={() => openPhoto(index)} onEdit={() => { setSuccess(''); setError(null); setEditingPhoto(photo); }} onDelete={() => remove(photo)} onChanged={() => void load()} />
+                  <button onClick={() => openPhoto(index)} className="mg-thumbnail" aria-label={`Open ${photo.file_name}`}>
+                    <StorageImage storageBucket={photo.storage_bucket} publicAccess={photo.visibility === 'public'} storagePath={photo.preview_path ?? photo.thumbnail_path ?? photo.storage_path} alt={photo.file_name} className="mg-image" loading="lazy" fallback={<ImageIcon className="mx-auto text-[#555]" />} />
+                    <span className={`mg-badge mg-privacy ${photo.visibility}`}>{photo.visibility === 'public' ? <Globe size={11} /> : <Lock size={11} />}{photo.visibility === 'public' ? 'Public' : 'Private'}</span>
+                  </button>
+                  <div className="mg-card-body">
+                    <div className="album-title">
+                      <h3 className="mg-title" title={photo.file_name}>{photo.file_name}</h3>
+                      <AlbumBadge albums={card} name={photo.file_name} />
+                    </div>
+                    <p className="mg-meta">{formatBytes(photo.file_size)} · {timeAgo(photo.created_at)}</p>
+                    <MediaReactions mediaType="photo" mediaId={photo.id} mediaName={photo.file_name} />
+                  </div>
+                </article>
+              </Selectable>
+            );
+          })}
         </div>
       )}
       {editingPhoto && <div className="mg-dialog"><EditPhotoModal key={editingPhoto.id} photo={editingPhoto} onClose={() => setEditingPhoto(null)} onSaved={(updated) => { setPhotos((current) => current.map((photo) => photo.id === updated.id ? updated : photo)); setEditingPhoto(null); setError(null); setSuccess('Photo changes saved.'); }} /></div>}

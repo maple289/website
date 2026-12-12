@@ -1,3 +1,4 @@
+import { notifyLibraryChange } from './albumSync';
 import { supabase, supabaseAnonKey } from './supabase';
 import type { Photo, Video } from './types';
 
@@ -12,6 +13,7 @@ export async function deleteVideo(id: string) {
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Unable to delete the video. Please retry.');
     if (result.deleted) {
+      notifyLibraryChange();
       window.dispatchEvent(new CustomEvent('video-deleted', { detail: id }));
       return;
     }
@@ -35,4 +37,5 @@ export async function deleteMedia(type: 'video' | 'photo', item: Video | Photo, 
   });
   const result = await response.json();
   if (!response.ok || !result.deleted) throw new Error(result.error || 'Unable to delete this photo. Retry to finish cleanup.');
+  notifyLibraryChange();
 }

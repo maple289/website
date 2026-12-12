@@ -1,3 +1,4 @@
+import { notifyLibraryChange } from './albumSync';
 import { supabase } from './supabase';
 import type { Media } from '@/hooks/useMediaSelection';
 import type { Photo, Video } from './types';
@@ -17,7 +18,7 @@ export type Album = {
   created_at: string;
   updated_at: string;
 };
-export const albumRef = ({ id, revision }: Album) => ({ id, revision });
+export const albumRef = ({ id, revision }: Pick<Album, 'id' | 'revision'>) => ({ id, revision });
 export const mediaRefs = (rows: Media[]) => rows.map(({ kind, item }) => ({ kind, id: item.id }));
 
 // Keep the embedded relation a left join so non-members are returned too.
@@ -52,6 +53,7 @@ export async function albumCandidates(album: Album, filter: string, search: stri
 export async function manageAlbum(action: string, data: object) {
   const result = await supabase.rpc('manage_album', { p_action: action, p_data: data });
   if (result.error || !result.data) throw new Error(result.error?.message || 'Could not confirm album changes.');
+  notifyLibraryChange();
   return result.data as string;
 }
 

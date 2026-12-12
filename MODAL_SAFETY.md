@@ -1,5 +1,10 @@
 # Modal safety inventory
 
+The gallery album badge opens a read-only list of membership links in TaskModal.
+Each removal opens the shared deletion confirmation. Add to Album uses the same
+TaskModal and guarded draft cancellation for card and bulk selections. Existing
+memberships are informational. Pending saves disable edits and cancellation.
+
 File Manager Shift+Delete and Shift-modified Delete controls use the existing
 DeleteConfirmationProvider, including explicit Cancel, no outside/Escape dismissal,
 synchronous duplicate-request guard, disabled pending actions and retained errors.
