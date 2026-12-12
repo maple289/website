@@ -83,8 +83,8 @@ export function VideoLibrary({ searchTerm }: { searchTerm: string }) {
     return () => window.removeEventListener('media-uploaded', refresh);
   }, [load]);
 
-  const view = useGalleryView(videos, searchTerm);
-  const albums = useGalleryAlbums(view.visible, user?.id, 'video', membership);
+  const view = useGalleryView(videos, searchTerm, { owner: user?.id, kind: 'video' });
+  const albums = useGalleryAlbums(view, user?.id, 'video', membership);
   const filteredVideos = albums.visible;
   const constrained = !!searchTerm || view.filter !== 'all' || albums.filter !== 'all';
   const selection = useMediaSelection(filteredVideos.map(item => ({ kind: 'video', item })),

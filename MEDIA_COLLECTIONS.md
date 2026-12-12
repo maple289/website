@@ -6,7 +6,11 @@ Docker and Compose builds enable Select and My Albums by default. Set `VITE_MEDI
 
 ### Organize a personal gallery
 
-My Videos and My Photos each remember an **Albums** filter per signed-in account in this browser. The default **All Media** includes direct and group shares. **Not in Albums** and **In Albums** apply only to your own uploads. Counts include search and privacy filters and count each item once. The two organization counts exclude incoming shares, so their sum can be smaller than All Media. A filter change clears the active selection. Clearing browser storage resets these preferences.
+Open **Show** in My Videos or My Photos. Choose **All media**, **Public** or **Private** under Visibility, then choose **All Media**, **Not in Albums** or **In Albums** under Album membership. Counts preview your draft visibility choice and current search. Each item counts once. All Media includes direct and group shares. The other two options count only your own uploads, so their sum can be smaller than All Media.
+
+**Apply** saves both choices and closes Show. Changing the applied combination clears selection. **Reset filters** restores the default choices in the dropdown. Choose Apply to confirm the reset. Escape, clicking Show again or clicking outside discards the draft. Search, sort and gallery density stay unchanged.
+
+The browser remembers both choices separately for each account and gallery, including across sign-ins. The existing album preference is reused. Visibility defaults to All media until saved. Clearing browser storage resets these preferences. No database change is required.
 
 Choose **Add to Album** under Rename on a photo or ready video you own. The same dialog handles a bulk selection. It shows album covers, totals, sharing status and how many selected items each album already contains. Fully populated destinations are checked and locked. Clearing a destination simply skips it. **Create New Album** creates a private collection and adds the items together. Shared destinations require explicit confirmation.
 

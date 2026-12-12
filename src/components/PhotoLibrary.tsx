@@ -77,8 +77,8 @@ export function PhotoLibrary({ searchTerm }: { searchTerm: string }) {
     return () => window.removeEventListener('media-uploaded', refresh);
   }, [load]);
 
-  const view = useGalleryView(photos, searchTerm);
-  const albums = useGalleryAlbums(view.visible, user?.id, 'photo', membership);
+  const view = useGalleryView(photos, searchTerm, { owner: user?.id, kind: 'photo' });
+  const albums = useGalleryAlbums(view, user?.id, 'photo', membership);
   const filteredPhotos = albums.visible;
   const constrained = !!searchTerm || view.filter !== 'all' || albums.filter !== 'all';
   const selection = useMediaSelection(filteredPhotos.map(item => ({ kind: 'photo', item })),

@@ -1,3 +1,4 @@
+import { galleryFilter, testFilterCombinations } from './gallery-filter.mjs';
 import assert from 'node:assert/strict';
 
 export async function testGalleryAlbums(page, base, owner, width) {
@@ -5,7 +6,7 @@ export async function testGalleryAlbums(page, base, owner, width) {
   const menu = name => page.getByRole('menuitem', { name, exact: true });
   const dialog = page.getByRole('dialog');
   const confirm = page.getByRole('alertdialog');
-  const filter = page.getByLabel('Filter by album membership');
+  const filter = galleryFilter(page);
   const rows = ['Lake', 'Sun', 'Guest'].map((file_name, i) => ({
     id: crypto.randomUUID(), owner_id: i === 2 ? 'guest' : owner, file_name, file_size: 1024,
     visibility: i === 2 ? 'public' : 'private', processing_status: 'ready', created_at: '2026-01-01',
@@ -84,22 +85,36 @@ export async function testGalleryAlbums(page, base, owner, width) {
   const save = () => dialog.getByRole('button', { name: 'Add to Album', exact: true }).click();
   const gallery = kind => page.goto(base + '/tests/media-collections.html?' + kind);
   for (const kind of ['video', 'photo']) {
+    rows[0].visibility = 'public';
     await gallery(kind);
     await button('2 albums for Lake').waitFor();
-    assert.equal(await filter.inputValue(), 'all');
-    assert.deepEqual(await filter.locator('option').allTextContents(),
+    if (width === 1366) {
+      // A preference saved by the former Albums dropdown must survive the upgrade.
+      await page.evaluate(key => localStorage.setItem(key, 'in'), 'myhostage-gallery-albums:' + owner + ':' + kind);
+      await page.reload();
+      await button('Show In albums').waitFor();
+      await button('2 albums for Lake').waitFor();
+      assert.equal(await page.locator('.mg-card').count(), 1);
+      await filter.change('All Media');
+    }
+    if (width === 1366 || width === 390) await testFilterCombinations(page, width);
+    rows[0].visibility = 'private';
+    await page.reload();
+    await button('2 albums for Lake').waitFor();
+    assert.equal(await filter.trigger.textContent(), 'All media');
+    assert.deepEqual(await filter.counts(),
       ['All Media (3)', 'Not in Albums (1)', 'In Albums (1)']);
-    assert.ok(await filter.evaluate(el => el.getBoundingClientRect().right <= window.innerWidth));
+    assert.ok(await filter.trigger.evaluate(el => el.getBoundingClientRect().right <= window.innerWidth));
     await button('Actions for Guest').click();
     assert.equal(await menu('Add to Album').count(), 0);
     await page.keyboard.press('Escape');
     await button('Select').click();
     await button('Select all shown').click();
-    await filter.selectOption('in');
+    await filter.change('In Albums');
     await button('Select').waitFor();
     assert.equal(await page.locator('.mg-card').count(), 1);
     await page.getByLabel('Search', { exact: true }).fill('Sun');
-    assert.deepEqual(await filter.locator('option').allTextContents(),
+    assert.deepEqual(await filter.counts(),
       ['All Media (1)', 'Not in Albums (1)', 'In Albums (0)']);
     await page.getByLabel('Search', { exact: true }).fill('');
     await button('2 albums for Lake').click();
@@ -109,10 +124,10 @@ export async function testGalleryAlbums(page, base, owner, width) {
     await dialog.getByText('Already added').first().waitFor();
     assert.equal(await dialog.getByRole('checkbox', { disabled: true }).count(), 2);
     await button('Cancel').click();
-    await filter.selectOption('none');
+    await filter.change('Not in Albums');
     await page.reload();
     await button('Actions for Sun').waitFor();
-    assert.equal(await filter.inputValue(), 'none');
+    assert.equal(await filter.trigger.textContent(), 'Not in albums');
     await open('Sun');
     await dialog.getByText('Home', { exact: true }).click();
     await dialog.getByText('Team', { exact: true }).click();
@@ -123,7 +138,7 @@ export async function testGalleryAlbums(page, base, owner, width) {
     await button('Add and share').click();
     await button('Actions for Sun').waitFor({ state: 'hidden' });
     assert.deepEqual(links[kind][1], [0, 2]);
-    await filter.selectOption('in');
+    await filter.change('In Albums');
     for (const [n, name] of [[2, 'Team'], [1, 'Home']]) {
       await button(n + (n === 1 ? ' album' : ' albums') + ' for Sun').click();
       await button('Remove from ' + name).click();
@@ -135,23 +150,23 @@ export async function testGalleryAlbums(page, base, owner, width) {
       await confirm.getByRole('button', { name: 'Remove from Album' }).click();
     }
     await button('Actions for Sun').waitFor({ state: 'hidden' });
-    await filter.selectOption('none');
+    await filter.change('Not in Albums');
     await button('Actions for Sun').waitFor();
-    if (kind === 'photo') await filter.selectOption('all');
+    if (kind === 'photo') await filter.change('All Media');
+    else await filter.change('Not in Albums', 'Private');
   }
   if (width === 1366) {
     alternate = true;
     await gallery('video#alternate-account');
     await button('Actions for Guest').waitFor();
-    assert.equal(await filter.inputValue(), 'all');
+    assert.equal(await filter.trigger.textContent(), 'All media');
     assert.equal(await page.locator('.album-badge').count(), 0);
     alternate = false;
   }
   await gallery('video');
   await button('Actions for Sun').waitFor();
-  assert.equal(await filter.inputValue(), 'none');
-  await filter.selectOption('all');
-  await page.getByLabel('Filter media by privacy').selectOption('private');
+  assert.equal(await filter.trigger.textContent(), 'Private media · Not in albums');
+  await filter.change('All Media', 'Private');
   await button('Select').click();
   await button('Select all shown').click();
   await button('Add to Album').click();
@@ -171,7 +186,7 @@ export async function testGalleryAlbums(page, base, owner, width) {
   assert.equal(changes.at(-1).action, 'create');
   assert.deepEqual(changes.at(-1).data.items, [{ kind: 'video', id: rows[1].id }]);
   if (width === 1366) {
-    await filter.selectOption('in');
+    await filter.change('In Albums');
     await button('Select').click();
     await button('Select all shown').click();
     await page.getByText('2 selected · 2.0 KB').waitFor();
@@ -187,7 +202,7 @@ export async function testGalleryAlbums(page, base, owner, width) {
     await page.getByText('1 selected · 1.0 KB').waitFor();
     await otherTab.close();
     await button('Cancel').click();
-    await filter.selectOption('all');
+    await filter.change('All Media');
     await button('2 albums for Lake').click();
     await dialog.getByRole('link', { name: 'Home' }).click();
     await page.waitForURL(url => url.hash === '#/albums?id=' + albums[0].id);
@@ -200,5 +215,6 @@ export async function testGalleryAlbums(page, base, owner, width) {
     assert.deepEqual(totals, [251, 251]);
     assert.equal(requests, 4);
   }
+  await filter.change('All Media', 'All media');
   await page.unroute(pattern, handler);
 }

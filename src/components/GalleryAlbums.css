@@ -17,10 +17,6 @@
   border-top: 1px solid #e2e8f0;
 }
 .chat-check:has(.album-details) input { flex-shrink: 0; }
-@media (max-width: 560px) {
-  .mg-toolbar-controls:has(.mg-album-filter) .mg-select-label { min-width: 0; flex: 1 1 40%; }
-  .mg-toolbar-controls .mg-select-label.mg-album-filter { flex-basis: 60%; }
-}
 
 .mg-status-row:has(.album-badge), .album-title, .album-membership {
   display: flex;

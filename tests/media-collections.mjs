@@ -1,3 +1,4 @@
+import { galleryFilter } from './gallery-filter.mjs';
 import { testGalleryAlbums } from './gallery-albums.mjs';
 import { ZipReader, Uint8ArrayReader, TextWriter } from '@zip.js/zip.js';
 import { readFile } from 'node:fs/promises';
@@ -147,7 +148,7 @@ try {
       await button('Select').click();
       await page.getByLabel('Sort media').selectOption('name');
       await button('Select').click();
-      await page.getByLabel('Filter media by privacy').selectOption('private');
+      await galleryFilter(page).change('All Media', 'Private');
       await button('Select').click();
       await button('Select all shown').click();
       assert.equal(await page.getByRole('checkbox', { checked: true }).count(), 2);
@@ -156,6 +157,7 @@ try {
       await button('Select all shown').click();
       assert.equal(await page.getByRole('checkbox', { checked: true }).count(), 1);
       await button('Cancel').click();
+      await galleryFilter(page).change('All Media', 'All media');
     }
     await page.goto(base + '/tests/media-collections.html?albums#/albums');
     if (width === 1366) {
