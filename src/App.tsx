@@ -1,3 +1,6 @@
+import { AlbumLibrary } from '@/components/AlbumLibrary';
+import { collectionsEnabled } from '@/hooks/useMediaSelection';
+import { Album as AlbumIcon } from 'lucide-react';
 import { ReactionProvider } from '@/components/ReactionProvider';
 import { TemporarySharePage } from '@/components/TemporarySharePage';
 import { temporaryShareRoute } from '@/lib/temporaryShareRouting';
@@ -45,15 +48,16 @@ function App() {
   );
 }
 
-type Route = 'home' | 'public-videos' | 'public-photos' | 'library' | 'photos' | 'files' | 'public-files' | 'admin' | 'settings' | 'statistics' | 'messages';
+type Route = 'albums' | 'home' | 'public-videos' | 'public-photos' | 'library' | 'photos' | 'files' | 'public-files' | 'admin' | 'settings' | 'statistics' | 'messages';
 
 function getRoute(): Route {
   const hash = window.location.hash;
+  if (collectionsEnabled && hash.split('?')[0] === '#/albums') return 'albums';
   if (hash === '#/public-videos') return 'public-videos';
   if (hash === '#/public-photos') return 'public-photos';
   if (hash === '#/admin') return 'admin';
-  if (hash === '#/library') return 'library';
-  if (hash === '#/photos') return 'photos';
+  if (hash === '#/library' || (collectionsEnabled && hash.startsWith('#/library?album='))) return 'library';
+  if (hash === '#/photos' || (collectionsEnabled && hash.startsWith('#/photos?album='))) return 'photos';
   if (hash.split('?')[0] === '#/public-files') return 'public-files';
   if (hash.split('?')[0] === '#/files') return 'files';
   if (hash === '#/settings') return 'settings';
@@ -96,6 +100,7 @@ function AppContent() {
 
   useEffect(() => {
     const onHash = () => {
+      if (getRoute()==='albums' || window.location.hash.includes('?album=')) setSearch('');
       setRoute(getRoute());
       if (window.location.hash === '#/login') { setAuthMode('signin'); setAuthOpen(true); }
     };
@@ -106,7 +111,7 @@ function AppContent() {
 
   // Redirect: if not signed in and trying to access library, go home
   useEffect(() => {
-    if (!loading && !user && (route === 'library' || route === 'photos' || route === 'files')) {
+    if (!loading && !user && (route === 'albums' || route === 'library' || route === 'photos' || route === 'files')) {
       window.location.hash = '';
       setRoute('home');
     }
@@ -122,6 +127,7 @@ function AppContent() {
     if (r === 'home') window.location.hash = '';
     else if (r === 'public-videos') window.location.hash = '#/public-videos';
     else if (r === 'public-photos') window.location.hash = '#/public-photos';
+    else if (r === 'albums') window.location.hash = '#/albums';
     else if (r === 'library') window.location.hash = '#/library';
     else if (r === 'photos') window.location.hash = '#/photos';
     else if (r === 'public-files') window.location.hash = '#/public-files';
@@ -147,7 +153,7 @@ function AppContent() {
   const isStatisticsRoute = route === 'statistics';
   const hasMediaControls = !isFilesRoute && !isStatisticsRoute && route !== 'messages';
   const uploadsPhoto = route === 'photos' || route === 'public-photos';
-  const searchLabel = uploadsPhoto ? 'Search photos' : 'Search videos';
+  const searchLabel = route === 'albums' ? 'Search albums or media' : uploadsPhoto ? 'Search photos' : 'Search videos';
   const publicTab = route === 'public-files' ? 'files' : route === 'public-photos' ? 'photos' : route === 'home' || route === 'public-videos' ? 'videos' : undefined;
 
   // A setup capability is not an authenticated account session. No application
@@ -223,6 +229,7 @@ function AppContent() {
             <NavItem icon={<Home size={20} />} label="Home" active={route === 'home' || route === 'public-videos' || route === 'public-photos'} onClick={() => navigate('home')} />
             <NavItem icon={<Video size={20} />} label="My Videos" active={route === 'library'} onClick={() => navigate('library')} />
             <NavItem icon={<Images size={20} />} label="My Photos" active={route === 'photos'} onClick={() => navigate('photos')} />
+            {collectionsEnabled && <NavItem icon={<AlbumIcon size={20}/>} label="My Albums" active={route==='albums'} onClick={()=>navigate('albums')}/>}
             {isDiscovery && <MediaGroupFilter groups={mediaGroups.groups} selected={mediaGroups.group?.id ?? ''} loading={mediaGroups.loading} error={mediaGroups.error} onRetry={() => void mediaGroups.reload()} onSelect={id => { mediaGroups.select(id); setSidebarOpen(false); }} />}
             <NavItem icon={<FolderOpen size={20} />} label="File Storage" active={route === 'files'} onClick={() => navigate('files')} />
             <ExternalFileServerLink key={user.id} />
@@ -248,7 +255,7 @@ function AppContent() {
         <div className="fluent-section-nav"><MediaTabs active={publicTab} onSelect={openPublicSection} /></div>
         <ErrorBoundary key={route} compact>
         {route === 'messages' ? isAuthed && <Suspense fallback={<p role="status" className="p-8 text-center text-slate-600">Loading Messages…</p>}><Messenger key={user.id} /></Suspense> : isStatisticsRoute ? isAuthed ? <Suspense fallback={<p role="status" className="p-8 text-center text-slate-600">Loading your statistics…</p>}><UserStatistics key={user.id} /></Suspense> : <p role="status" className="p-8 text-center text-slate-600">Please sign in to view your statistics.</p>
-          : isFilesRoute ? !loading && (route === 'public-files' || isAuthed) && <FileManager key={`${route}:${user?.id ?? 'guest'}`} publicOnly={route === 'public-files'} searchTerm={search} onSearchTermChange={setSearch} /> : route === 'library' && isAuthed ? <VideoLibrary searchTerm={search} /> : route === 'photos' && isAuthed ? <PhotoLibrary searchTerm={search} /> : <FileDropArea mediaKind={homeTab === 'photos' ? 'photo' : 'video'} appearance="media" message={homeTab === 'photos' ? 'Drop photos here to upload' : 'Drop videos here to upload'} enabled={isAuthed && !showUpload && !showPhotoUpload} onFiles={(files) => openMediaUpload(homeTab === 'photos' ? 'photo' : 'video', files)}><HomePage key={`${user?.id ?? 'guest'}:${mediaGroups.group?.id ?? 'public'}`} tab={homeTab} searchTerm={search} group={mediaGroups.group} /></FileDropArea>}
+          : route === 'albums' && isAuthed ? <AlbumLibrary key={user.id} search={search}/> : isFilesRoute ? !loading && (route === 'public-files' || isAuthed) && <FileManager key={`${route}:${user?.id ?? 'guest'}`} publicOnly={route === 'public-files'} searchTerm={search} onSearchTermChange={setSearch} /> : route === 'library' && isAuthed ? <VideoLibrary key={user.id} searchTerm={search} /> : route === 'photos' && isAuthed ? <PhotoLibrary key={user.id} searchTerm={search} /> : <FileDropArea mediaKind={homeTab === 'photos' ? 'photo' : 'video'} appearance="media" message={homeTab === 'photos' ? 'Drop photos here to upload' : 'Drop videos here to upload'} enabled={isAuthed && !showUpload && !showPhotoUpload} onFiles={(files) => openMediaUpload(homeTab === 'photos' ? 'photo' : 'video', files)}><HomePage key={`${user?.id ?? 'guest'}:${mediaGroups.group?.id ?? 'public'}`} tab={homeTab} searchTerm={search} group={mediaGroups.group} /></FileDropArea>}
         </ErrorBoundary>
       </main>
 

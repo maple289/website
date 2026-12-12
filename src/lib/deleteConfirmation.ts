@@ -4,6 +4,7 @@ export type DeleteConfirmation = {
   title?: string;
   message: string;
   details?: string;
+  progress?: () => string;
   confirmLabel?: string;
   cancelLabel?: string;
   processingLabel?: string;

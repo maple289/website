@@ -1,3 +1,6 @@
+import { BulkMediaActions } from './BulkMediaActions';
+import { useMediaSelection } from '@/hooks/useMediaSelection';
+import { SelectButton, Selectable } from './MediaSelection';
 import { useGalleryView } from '@/hooks/useGalleryView';
 import { usePhotoViewerHistory } from '@/hooks/usePhotoViewerHistory';
 import { useDeleteConfirmation } from '@/lib/deleteConfirmation';
@@ -65,6 +68,8 @@ export function PhotoLibrary({ searchTerm }: { searchTerm: string }) {
 
   const view = useGalleryView(photos, searchTerm);
   const filteredPhotos = view.visible;
+  const selection = useMediaSelection(filteredPhotos.map(item => ({ kind: 'photo', item })),
+    JSON.stringify([user?.id, searchTerm, view.sort, view.filter]));
 
   const remove = (photo: Photo) => {
     if (!user) return;
@@ -83,9 +88,10 @@ export function PhotoLibrary({ searchTerm }: { searchTerm: string }) {
   return (
     <FileDropArea mediaKind="photo" appearance="media" message="Drop photos here to upload" enabled={!!user && !showUpload && !editingPhoto && viewingIndex === null} onFiles={(files) => { setDroppedFiles(files); setShowUpload(true); }}>
     <div className="mg-page">
-      <GalleryToolbar title="My Photos" scope="Personal & Shared Library" subtitle={`${filteredPhotos.length} ${filteredPhotos.length === 1 ? 'photo' : 'photos'} · Your uploads and photos shared with you or your groups.`} view={view} allowFilter actions={
+      <GalleryToolbar title="My Photos" scope="Personal & Shared Library" subtitle={`${filteredPhotos.length} ${filteredPhotos.length === 1 ? 'photo' : 'photos'} · Your uploads and photos shared with you or your groups.`} view={view} allowFilter actions={<><SelectButton selection={selection}/>
         <button onClick={() => { setDroppedFiles([]); setShowUpload(true); }} className="fluent-primary mg-upload"><Upload size={18} />Upload photo</button>
-      } />
+      </>} />
+      <BulkMediaActions selection={selection} deleted={done=>setPhotos(prev=>prev.filter(p=>!done.has('photo:'+p.id)))} refresh={() => load(true)}/>
       {success && <div role="status" className="mb-5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">{success}</div>}
       {error && <GalleryError message={error} onRetry={() => void load()} />}
       {loading ? <div className="flex justify-center py-24"><Loader2 className="animate-spin text-blue-600" /></div> : !error && filteredPhotos.length === 0 ? (
@@ -93,7 +99,8 @@ export function PhotoLibrary({ searchTerm }: { searchTerm: string }) {
       ) : (
         <div className="mg-grid" data-density={view.density}>
           {filteredPhotos.map((photo, index) => (
-            <article key={photo.id} className="mg-card">
+            <Selectable key={photo.id} row={{ kind: 'photo', item: photo }} selection={selection}>
+            <article className="mg-card">
               <MediaContentMenu kind="photo" item={photo} onPreview={() => openPhoto(index)} onEdit={() => { setSuccess(''); setError(null); setEditingPhoto(photo); }} onDelete={() => remove(photo)} onChanged={() => void load()} />
               <button onClick={() => openPhoto(index)} className="mg-thumbnail" aria-label={`Open ${photo.file_name}`}>
                 <StorageImage storageBucket={photo.storage_bucket} publicAccess={photo.visibility === 'public'} storagePath={photo.preview_path ?? photo.thumbnail_path ?? photo.storage_path} alt={photo.file_name} className="mg-image" loading="lazy" fallback={<ImageIcon className="mx-auto text-[#555]" />} />
@@ -103,6 +110,7 @@ export function PhotoLibrary({ searchTerm }: { searchTerm: string }) {
                 <MediaReactions mediaType="photo" mediaId={photo.id} mediaName={photo.file_name} />
               </div>
             </article>
+            </Selectable>
           ))}
         </div>
       )}

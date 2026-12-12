@@ -6,6 +6,15 @@ import { DeleteConfirmationContext, type DeleteConfirmation } from '@/lib/delete
 
 type Pending = DeleteConfirmation & { resolve: (confirmed: boolean) => void };
 
+function ConfirmationProgress({ read }: { read: () => string }) {
+  const [message, setMessage] = useState(read);
+  useEffect(() => {
+    const timer = window.setInterval(() => setMessage(read()), 250);
+    return () => window.clearInterval(timer);
+  }, [read]);
+  return <p role="status">{message}</p>;
+}
+
 export function DeleteConfirmationProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<Pending | null>(null);
   const active = useRef<Pending | null>(null);
@@ -57,6 +66,7 @@ export function DeleteConfirmationProvider({ children }: { children: ReactNode }
         <AlertTriangle aria-hidden="true" className="mb-4 text-rose-600" size={28} />
         <h2 id={heading} className="text-lg font-semibold">{pending.title ?? 'Confirm deletion'}</h2>
         <div id={description} className="mt-3 space-y-3 wrap-break-word text-sm leading-6 text-slate-600">
+          {busy && pending.progress && <ConfirmationProgress read={pending.progress}/>}
           <p>{pending.message}</p>{pending.details && <p className="whitespace-pre-line">{pending.details}</p>}
         </div>
         {pending.choices && <fieldset className="mt-4 space-y-2">

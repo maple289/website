@@ -1,3 +1,6 @@
+import { BulkMediaActions } from './BulkMediaActions';
+import { useMediaSelection } from '@/hooks/useMediaSelection';
+import { SelectButton, Selectable } from './MediaSelection';
 import { useGalleryView } from '@/hooks/useGalleryView';
 import { VideoProcessingJobs } from '@/components/VideoProcessingJobs';
 import { useDeleteConfirmation } from '@/lib/deleteConfirmation';
@@ -74,6 +77,8 @@ export function VideoLibrary({ searchTerm }: { searchTerm: string }) {
 
   const view = useGalleryView(videos, searchTerm);
   const filteredVideos = view.visible;
+  const selection = useMediaSelection(filteredVideos.map(item => ({ kind: 'video', item })),
+    JSON.stringify([user?.id, searchTerm, view.sort, view.filter]));
 
   const confirmDelete = (video: Video) => {
     if (!user) return;
@@ -90,9 +95,10 @@ export function VideoLibrary({ searchTerm }: { searchTerm: string }) {
   return (
     <FileDropArea mediaKind="video" appearance="media" message="Drop videos here to upload" enabled={!!user && !showUpload && !editingVideo && !playingVideo && !deletingVideo} onFiles={(files) => { setDroppedFiles(files); setShowUpload(true); }}>
     <div className="mg-page">
-      <GalleryToolbar title="My Videos" scope="Personal & Shared Library" subtitle={`${filteredVideos.length} ${filteredVideos.length === 1 ? 'video' : 'videos'} · Your uploads and videos shared with you or your groups.`} view={view} allowFilter actions={
+      <GalleryToolbar title="My Videos" scope="Personal & Shared Library" subtitle={`${filteredVideos.length} ${filteredVideos.length === 1 ? 'video' : 'videos'} · Your uploads and videos shared with you or your groups.`} view={view} allowFilter actions={<><SelectButton selection={selection}/>
         <button onClick={() => { setDroppedFiles([]); setShowUpload(true); }} className="fluent-primary mg-upload"><Upload size={18} />Upload video</button>
-      } />
+      </>} />
+      <BulkMediaActions selection={selection} deleted={done=>setVideos(prev=>prev.filter(v=>!done.has('video:'+v.id)))} refresh={() => load(true)}/>
       {error && <GalleryError message={error} onRetry={() => void load()} />}
 
       <VideoProcessingJobs searchTerm={searchTerm} visibleIds={videos.map(video => video.id)} />
@@ -109,13 +115,14 @@ export function VideoLibrary({ searchTerm }: { searchTerm: string }) {
       ) : (
         <div className="mg-grid" data-density={view.density}>
           {filteredVideos.map((v) => (
+            <Selectable key={v.id} row={{ kind: 'video', item: v }} selection={selection}>
             <MediaVideoCard
-              key={v.id}
               video={v}
               onPlay={() => setPlayingVideo(v)}
               onEdit={() => setEditingVideo(v)}
               onDelete={() => confirmDelete(v)}
             />
+            </Selectable>
           ))}
         </div>
       )}

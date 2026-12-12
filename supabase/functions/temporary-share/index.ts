@@ -22,7 +22,7 @@ Deno.serve(async (req: Request) => {
       const { data: { user }, error: authError } = await client.auth.getUser();
       if (authError || !user) return json({ error: 'Please sign in again.' }, 401);
       const body = await req.json();
-      if (!['video','photo','file','folder'].includes(body.type) || typeof body.id !== 'string' || body.id.length > 2048) return json({ error: 'Invalid content.' }, 400);
+      if (!['video','photo','file','folder','album'].includes(body.type) || typeof body.id !== 'string' || body.id.length > 2048) return json({ error: 'Invalid content.' }, 400);
       const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), x => x.toString(16).padStart(2, '0')).join('');
       const { data, error } = await client.rpc('create_temporary_share', { p_type: body.type, p_content: body.id, p_hash: await hash(token), p_previous: body.previous ?? null });
       if (error) return json({ error: error.code === '40001' ? 'An active link already exists. Close and reopen this dialog to confirm replacement.' : 'Only the owner can share available content.' }, error.code === '40001' ? 409 : 403);
@@ -37,7 +37,16 @@ Deno.serve(async (req: Request) => {
     if (error || !link || link.revoked_at) return unavailable();
     if (Date.now() >= Date.parse(link.expires_at)) return json({ error: 'This share link has expired.' }, 410);
     let path = '', bucket = '', name = '', mime = '';
-    const child = url.searchParams.get('child') ?? '';
+    let child = url.searchParams.get('child') ?? '';
+    if (link.content_type === 'album') {
+      const offset = Math.max(0, Math.min(Math.trunc(Number(url.searchParams.get('offset'))) || 0, 1000000));
+      const { data, error: albumError } = await admin.rpc('read_album_link', { p_hash: link.token_hash, p_child: child, p_offset: offset });
+      if (albumError || !data) return unavailable();
+      if (!child) return json({ ...data, entries: data.entries.slice(0, 100), hasMore: data.entries.length > 100 });
+      if (!['video', 'photo'].includes(data.content_type)) return unavailable();
+      Object.assign(link, data);
+      child = '';
+    }
     if (link.content_type === 'video' || link.content_type === 'photo') {
       if (child) return unavailable();
       const video = link.content_type === 'video';

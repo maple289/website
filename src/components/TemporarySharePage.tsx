@@ -48,7 +48,7 @@ export function TemporarySharePage({ token }: { token: string }) {
     {loading && <p role="status">Loading shared item…</p>}
     {error && <p role="alert">{error}</p>}
     {item && <><h2 className="mb-4 wrap-break-word font-medium">{item.name}</h2>
-      {item.type === 'folder' ? <><ul>{item.entries?.map(entry => <li key={entry.relative}><button className="my-1 min-h-11 w-full rounded-lg border p-3 text-left hover:bg-blue-50" onClick={() => { setRelative(entry.relative); setOffset(0); }}>{entry.isFolder ? '📁 ' : ''}{entry.name}</button></li>)}</ul>
+      {item.type === 'folder' || item.type === 'album' ? <><ul>{item.entries?.map(entry => <li key={entry.relative}><button className="my-1 min-h-11 w-full rounded-lg border p-3 text-left hover:bg-blue-50" onClick={() => { setRelative(entry.relative); setOffset(0); }}>{entry.isFolder ? '📁 ' : ''}{entry.name}</button></li>)}</ul>
         {offset > 0 && <button className="m-2 rounded-lg border p-2" onClick={() => setOffset(value => Math.max(0, value - 100))}>Previous</button>}
         {item.hasMore && <button className="m-2 rounded-lg border p-2" onClick={() => setOffset(value => value + 100)}>Next</button>}
       </> : <>

@@ -1,6 +1,6 @@
 import { supabase, supabaseAnonKey } from './supabase';
 import { temporarySharePath } from './temporaryShareRouting';
-export type ShareTarget = { type: 'video' | 'photo' | 'file' | 'folder'; id: string; name: string };
+export type ShareTarget = { type: 'video' | 'photo' | 'file' | 'folder' | 'album'; id: string; name: string };
 export type TemporaryLink = { id: string; expires_at: string; url?: string };
 export const temporaryShareEndpoint = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/temporary-share`;
 export async function createTemporaryLink(target: ShareTarget, previous?: string): Promise<TemporaryLink> {

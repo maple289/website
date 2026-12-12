@@ -34,7 +34,8 @@ export function TemporaryShareModal({ target, onClose }: { target: ShareTarget; 
   };
   return <TaskModal aria-label="Temporary Share Link" className="fixed inset-0 z-80 flex items-center justify-center bg-slate-950/50 p-4">
     <div className="content-task-panel"><h2>Temporary Share Link</h2><p className="wrap-break-word">{target.name}</p>
-      <p>Anyone with this link can access {target.type === 'folder' ? 'this folder and its contents' : 'this item'} for 24 hours. Normal Private/Public settings stay the same.</p>
+      <p>Anyone with this link can access {target.type === 'album' ? 'the current album contents' : target.type === 'folder' ? 'this folder and its contents' : 'this item'} for 24 hours. Normal Private/Public settings stay the same.</p>
+      {target.type==='album' && <p>Later additions are excluded. Removing an item ends its access through this link.</p>}
       {link?.url && <input aria-label="Temporary share URL" readOnly value={link.url} onFocus={event => event.target.select()} />}
       {link && <p>Valid until: <time dateTime={link.expires_at}>{new Date(link.expires_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' })}</time></p>}
       {link && !link.url && <p>An active link exists. Its secure token cannot be retrieved. Create a new link to replace it, or revoke it.</p>}

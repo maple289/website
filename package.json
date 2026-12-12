@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.4",
+    "@zip.js/zip.js": "2.25.1",
     "lucide-react": "^0.446.0",
     "pdfjs-dist": "6.3.289",
     "react": "^18.3.1",
@@ -34,8 +35,8 @@
     "eslint-plugin-react-hooks": "^5.1.0-rc.0",
     "eslint-plugin-react-refresh": "^0.4.11",
     "globals": "^15.9.0",
-    "playwright": "^1.58.2",
     "picomatch": "file:vendor/picomatch",
+    "playwright": "^1.58.2",
     "postcss": "^8.5.29",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.5.3",
