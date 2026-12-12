@@ -8,7 +8,7 @@ services:
       args:
         VITE_SUPABASE_URL: ${VITE_SUPABASE_URL}
         VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY}
-        VITE_MEDIA_COLLECTIONS: ${VITE_MEDIA_COLLECTIONS:-false}
+        VITE_MEDIA_COLLECTIONS: ${VITE_MEDIA_COLLECTIONS:-true}
         VITE_BASE_PATH: ${VITE_BASE_PATH:-/}
     restart: unless-stopped
     environment:

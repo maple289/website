@@ -1,6 +1,6 @@
 # MyHostage media collections
 
-Implementation and verification record, December 12, 2026. The starting checkout and GitHub main both showed `c700a90`. Graphify and source review found personal and shared library queries, individual sharing and deletion, and temporary content links. There was no dedicated media album system. This change is local. The production interface defaults to disabled.
+Docker and Compose builds enable Select and My Albums by default. Set `VITE_MEDIA_COLLECTIONS=false` before rebuilding to hide them. For local Vite development, set `VITE_MEDIA_COLLECTIONS=true` to enable them.
 
 ## How to use it
 
