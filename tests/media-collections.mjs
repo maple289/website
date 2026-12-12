@@ -36,6 +36,8 @@ try {
       preview_path: '',
     }));
     const mutations = [], albumChanges = [];
+    let populated = false;
+    let largeLibrary = false;
     const deletes = [];
     let failOnce = true,
       failDownload = false;
@@ -61,6 +63,8 @@ try {
           json: [
             {
               name: shared ? 'Family' : 'Trip',
+              shared,
+              updated_at: '2026-01-01',
               owner_id: shared ? 'guest' : owner,
               id: 'trip',
               revision: 'one',
@@ -68,12 +72,22 @@ try {
               videos: 1,
               photos: 1,
             },
+            ...(shared ? [] : [{
+              updated_at: '2026-01-02',
+              name: 'Empty', owner_id: owner, id: 'empty', revision: 'two', shared: true,
+              description: '', videos: populated ? 1 : 0, photos: 0,
+            }]),
           ],
         });
       }
-      if (op === 'album_media_page') return route.fulfill({ json: [{ video: rows[0] }, { photo: rows[1] }] });
+      if (op === 'album_media_page') {
+        if (route.request().postDataJSON().p_album === 'empty')
+          return route.fulfill({ json: populated ? [{ video: rows[0] }] : [] });
+        return route.fulfill({ json: [{ video: rows[0] }, { photo: rows[1] }] });
+      }
       if (op === 'manage_album') {
         albumChanges.push(route.request().postDataJSON());
+        if (albumChanges.at(-1).p_data.albums?.[0].id === 'empty') populated = true;
         return route.fulfill({ json: 'trip' });
       }
       if (op === 'delete-photo') {
@@ -88,6 +102,29 @@ try {
           1,
         );
         return route.fulfill({ json: { deleted: true } });
+      }
+      const params = new URL(route.request().url()).searchParams;
+      if (['photos', 'videos'].includes(op) && params.has('album_items.album_id')) {
+        assert.equal(params.get('owner_id'), 'eq.' + owner);
+        assert.equal(params.get('select'), '*,album_items(album_id)');
+        if (op === 'videos') assert.equal(params.get('processing_status'), 'eq.ready');
+        const trip = params.get('album_items.album_id') === 'eq.trip';
+        if (largeLibrary && op === 'videos') return route.fulfill({ json: [] });
+        if (largeLibrary && op === 'photos') {
+          const offset = Number(params.get('offset'));
+          assert.equal(params.get('limit'), '25');
+          return route.fulfill({ json: Array.from({ length: 25 - offset }, (_, i) => ({
+            ...rows[0], id: 'p' + (i + offset), file_name: 'Image ' + (i + offset), album_items: [],
+          })) });
+        }
+        const candidates = rows.slice(0, 2).map((row, i) => ({
+          ...row, album_items: trip && i === (op === 'videos' ? 0 : 1) ? [{ album_id: 'trip' }] : [],
+        }));
+        if (params.has('file_name')) {
+          assert.equal(params.get('file_name'), 'ilike.%One%');
+          return route.fulfill({ json: candidates.slice(0, 1) });
+        }
+        return route.fulfill({ json: candidates });
       }
       if (op === 'photos' && route.request().url().includes('select=id'))
         return route.fulfill({ json: [{ id: rows[0].id }] });
@@ -138,6 +175,60 @@ try {
       await button('Select').waitFor();
       await page.getByRole('link', { name: 'Back to My Albums' }).click();
     }
+    const picker = page.getByRole('dialog', { name: 'Add media to Trip' });
+    await button('Actions for Trip').click();
+    await page.getByRole('menuitem', { name: 'Add media' }).click();
+    await picker.getByLabel('Already added video One').waitFor();
+    assert.ok(await picker.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth &&
+      Array.from(dialog.querySelectorAll('input,select,button')).every((control) => {
+        const rect = control.getBoundingClientRect();
+        return rect.left >= 0 && rect.right <= window.innerWidth;
+      })));
+    assert.ok(await picker.getByLabel('Already added photo Two').isDisabled());
+    assert.equal(await picker.getByRole('checkbox').count(), 4);
+    await picker.getByLabel('Media type').selectOption('photo');
+    await picker.getByLabel('Search media').fill('One');
+    await picker.getByLabel('Select photo One').press('Space');
+    assert.equal(await picker.getByRole('checkbox').count(), 1);
+    await page.keyboard.press('Escape');
+    await picker.getByRole('button', { name: 'Cancel' }).click();
+    await button('Keep Editing').click();
+    await picker.getByText('1 selected · 1.0 KB').waitFor();
+    await picker.getByLabel('Search media').fill('');
+    await picker.getByLabel('Media type').selectOption('all');
+    await picker.getByLabel('Select video Two').waitFor();
+    await picker.getByText('0 selected · 0 B').waitFor();
+    await button('Select all shown').click();
+    await picker.getByText('2 selected · 2.0 KB').waitFor();
+    await button('Add 2 items').click();
+    await picker.waitFor({ state: 'hidden' });
+    assert.deepEqual(albumChanges.at(-1), {
+      p_action: 'add',
+      p_data: { albums: [{ id: 'trip', revision: 'one', confirmShared: false }],
+        items: [{ kind: 'video', id: rows[1].id }, { kind: 'photo', id: rows[0].id }] },
+    });
+    await page.getByText('Empty', { exact: true }).click();
+    await page.locator('.mg-empty').getByRole('button', { name: 'Add media' }).click();
+    await page.getByLabel('Select video One').click();
+    await button('Add 1 item').click();
+    await page.getByRole('alertdialog').getByText(/existing album recipients/).waitFor();
+    assert.equal(populated, false);
+    await button('Add and share').click();
+    await button('Open One').waitFor();
+    assert.deepEqual(albumChanges.at(-1).p_data.albums, [{ id: 'empty', revision: 'two', confirmShared: true }]);
+    largeLibrary = width === 1366;
+    await button('Add media').click();
+    await page.getByRole('dialog', { name: 'Add media to Empty' }).waitFor();
+    if (largeLibrary) {
+      await page.getByLabel('Select photo Image 0', { exact: true }).click();
+      await button('Next').click();
+      await page.getByLabel('Select photo Image 24').waitFor();
+      await page.getByText('0 selected · 0 B').waitFor();
+      assert.equal(await page.getByRole('dialog').getByRole('checkbox').count(), 1);
+      assert.ok(await button('Next').isDisabled());
+    }
+    await button('Cancel').click();
+    await page.getByRole('link', { name: 'Back to My Albums' }).click();
     await button('Actions for Trip').click();
     await page.getByRole('menuitem', { name: 'Share album', exact: true }).click();
     await page.getByText(/Recipients can view and download/).waitFor();
@@ -145,6 +236,11 @@ try {
     await page.getByText('Albums Shared with Me', { exact: true }).click();
     await page.getByText('Family', { exact: true }).waitFor();
     assert.equal(await button('Actions for Family').count(), 0);
+    await page.getByText('Family', { exact: true }).click();
+    await button('Open One').waitFor();
+    assert.equal(await button('Add media').count(), 0);
+    await page.goBack();
+    await page.getByText('Family', { exact: true }).waitFor();
     await page.goBack();
     await page.getByText('Trip', { exact: true }).click();
     await button('Select').click();

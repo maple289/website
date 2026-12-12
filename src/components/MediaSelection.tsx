@@ -46,20 +46,22 @@ export function Selectable({
   );
 }
 
-export function SelectionBar({ selection, children }: { selection: Selection; children?: ReactNode }) {
-  if (!selection.active) return null;
-  const { selected } = selection;
+export function SelectionSummary({ selected }: { selected: Media[] }) {
   const total = selected.reduce((sum, row) => sum + (mediaSize(row) ?? 0), 0);
   const size = selected.some((row) => mediaSize(row) == null)
     ? 'Size unavailable'
     : total
       ? formatBytes(total)
       : '0 B';
+  return <strong aria-live="polite">{selected.length} selected · {size}</strong>;
+}
+
+export function SelectionBar({ selection, children }: { selection: Selection; children?: ReactNode }) {
+  if (!selection.active) return null;
+  const { selected } = selection;
   return (
     <div className="selection-bar" role="region" aria-label="Selected media">
-      <strong aria-live="polite">
-        {selected.length} selected · {size}
-      </strong>
+      <SelectionSummary selected={selected} />
       <button onClick={selection.toggleAll}>{selection.all ? 'Deselect all' : 'Select all shown'}</button>
       {selected.length > 0 && !selection.all && <button onClick={() => selection.retain([])}>Deselect all</button>}
       <button onClick={selection.cancel}>Cancel</button>

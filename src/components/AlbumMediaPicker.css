@@ -1,0 +1,68 @@
+.chat-dialog.album-picker {
+  max-width: 820px;
+  height: min(780px, calc(100dvh - 32px));
+}
+.album-picker > header h2 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.album-picker-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  padding: 0 16px 8px;
+  align-items: end;
+  border-bottom: 1px solid #e2e8f0;
+}
+.album-picker-controls button,
+.album-picker .collection-controls button {
+  color: #1d4ed8;
+  font-weight: 600;
+}
+.album-picker button:disabled { opacity: .5; }
+.album-picker .chat-dialog-body { flex: 1; }
+.album-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(148px, 100%), 1fr));
+  gap: 12px;
+}
+.album-picker-grid label.mg-card {
+  margin: 0;
+  cursor: pointer;
+}
+.album-picker-grid label:has(:disabled) { opacity: .65; cursor: default; }
+.album-picker-grid label[data-selected=true] {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px #2563eb;
+}
+.album-picker-grid label:focus-within { outline: 3px solid #0369a1; outline-offset: 3px; }
+.album-picker-grid .mg-thumbnail > svg { position: absolute; inset: 0; margin: auto; }
+.album-picker-grid input[type=checkbox] {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 22px;
+  height: 22px;
+  accent-color: #2563eb;
+}
+.album-picker-grid .mg-title {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  padding: 8px;
+}
+.album-picker > footer { align-items: center; }
+.album-picker > footer strong { margin-right: auto; font-size: 13px; }
+@media (max-width: 540px) {
+  .album-picker-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .album-picker-controls { grid-template-columns: 1fr auto; gap: 0 8px; padding: 0 12px 6px; }
+  .album-picker-controls input { grid-column: 1 / -1; min-width: 0; }
+  .album-picker > footer strong { width: 100%; }
+}
+@media (max-height: 480px) {
+  .chat-dialog.album-picker > header, .chat-dialog.album-picker > footer { padding-block: 4px; }
+  .album-picker-controls { padding-bottom: 4px; }
+  .album-picker-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+}

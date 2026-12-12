@@ -1,13 +1,14 @@
 import { SelectButton, Selectable } from './MediaSelection';
 import { BulkMediaActions } from './BulkMediaActions';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Images } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { albumPage, albumRef, listAlbums, manageAlbum, type Album } from '@/lib/mediaAlbums';
 import { useDeleteConfirmation } from '@/lib/deleteConfirmation';
 import { type Media, mediaKey, useMediaSelection } from '@/hooks/useMediaSelection';
 import { usePhotoViewerHistory } from '@/hooks/usePhotoViewerHistory';
-import { StorageImage } from './StorageImage';
+import { AlbumCover } from './AlbumCover';
+import { AlbumMediaPicker } from './AlbumMediaPicker';
 import { MediaShareModal } from './MediaShareModal';
 import { TemporaryShareModal } from './TemporaryShareModal';
 import { AlbumForm } from './AlbumForm';
@@ -16,23 +17,6 @@ import { PhotoViewer } from './PhotoViewer';
 import { VideoPlayer } from './VideoPlayer';
 import { formatBytes } from '@/lib/types';
 import './Messenger.css';
-
-function Cover({ media }: { media: Album['cover'] }) {
-  const fallback = <Images className="mx-auto text-slate-400" size={38} />;
-  if (!media) return fallback;
-  const video = 'processing_status' in media;
-  return (
-    <StorageImage
-      storageBucket={video ? media.preview_bucket : media.storage_bucket}
-      storagePath={video ? media.preview_path : media.thumbnail_path || media.preview_path || media.storage_path}
-      publicAccess={media.visibility === 'public'}
-      alt=""
-      loading="lazy"
-      className="mg-image"
-      fallback={fallback}
-    />
-  );
-}
 
 function currentId() {
   return new URLSearchParams(location.hash.split('?')[1]).get('id');
@@ -45,6 +29,7 @@ export function AlbumLibrary({ search }: { search: string }) {
   const [albums, setAlbums] = useState<Album[]>([]);
   const [sort, setSort] = useState<'name' | 'created_at' | 'updated_at'>('updated_at');
   const [id, setId] = useState(currentId);
+  const [adding, setAdding] = useState<Album>();
   const [editing, setEditing] = useState<Album | 'new'>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -115,7 +100,13 @@ export function AlbumLibrary({ search }: { search: string }) {
             Back to {shared ? 'Albums Shared with Me' : 'My Albums'}
           </a>
           {current ? (
-            <AlbumContents key={JSON.stringify([id, search])} album={current} refresh={refresh} search={search} />
+            <AlbumContents
+              key={JSON.stringify([id, search])}
+              album={current}
+              refresh={refresh}
+              search={search}
+              add={() => setAdding(current)}
+            />
           ) : (
             !loading && <p>Album unavailable.</p>
           )}
@@ -157,6 +148,7 @@ export function AlbumLibrary({ search }: { search: string }) {
                     className="content-menu-card"
                     name={album.name}
                     actions={[
+                      { id: 'add', label: 'Add media', icon: <Plus size={17} />, run: () => setAdding(album) },
                       { id: 'edit', label: 'Edit album', run: () => setEditing(album) },
                       { id: 'share', label: 'Share album', run: () => setShare(album) },
                       {
@@ -171,7 +163,7 @@ export function AlbumLibrary({ search }: { search: string }) {
                 )}
                 <a href={'#/albums?id=' + album.id + (shared ? '&shared=1' : '')} className="block">
                   <div className="mg-thumbnail">
-                    <Cover media={album.cover} />
+                    <AlbumCover media={album.cover} />
                   </div>
                   <div className="mg-card-body">
                     <h3 className="mg-title">{album.name}</h3>
@@ -185,6 +177,16 @@ export function AlbumLibrary({ search }: { search: string }) {
             ))}
           </div>
         </>
+      )}
+      {adding?.owner_id === owner && (
+        <AlbumMediaPicker
+          album={adding}
+          close={() => setAdding(undefined)}
+          saved={() => {
+            setAdding(undefined);
+            void refresh();
+          }}
+        />
       )}
       {share && (
         <MediaShareModal
@@ -222,11 +224,13 @@ export function AlbumLibrary({ search }: { search: string }) {
 
 function AlbumContents({
   album,
+  add,
   refresh,
   search,
 }: {
   search: string;
   album: Album;
+  add: () => void;
   refresh: () => Promise<void>;
 }) {
   const owner = useAuth().user!.id;
@@ -289,14 +293,9 @@ function AlbumContents({
             <option value="photo">Photos</option>
           </select>
           {!selection.active && album.owner_id === owner && (
-            <>
-              <a className="collection-button" href={'#/library?album=' + album.id}>
-                Add videos
-              </a>
-              <a className="collection-button" href={'#/photos?album=' + album.id}>
-                Add photos
-              </a>
-            </>
+            <button className="collection-button" onClick={add}>
+              <Plus size={17} /> Add media
+            </button>
           )}
           <SelectButton selection={selection} />
           <button className="collection-button" onClick={() => void refresh()}>
@@ -312,11 +311,17 @@ function AlbumContents({
         refresh={refresh}
       />
       {!rows.length && !error && (
-        <p className="mg-empty p-10 text-center">
-          {album.owner_id === owner
-            ? 'No media to show. Select items in My Photos or My Videos and choose Add to Album.'
-            : 'No media to show.'}
-        </p>
+        <div className="mg-empty p-10 text-center">
+          {album.owner_id === owner && !album.photos && !album.videos && !selection.active ? (
+            <>
+              <strong>This album is empty</strong>
+              <p className="mb-4">Add photos and videos from your library.</p>
+              <button className="collection-button" onClick={add}>
+                <Plus size={17} /> Add media
+              </button>
+            </>
+          ) : 'No media to show.'}
+        </div>
       )}
       <div className="mg-grid">
         {rows.map((row) => (
@@ -330,7 +335,7 @@ function AlbumContents({
                   else viewer.openPhoto(photos.indexOf(row.item));
                 }}
               >
-                <Cover media={row.item} />
+                <AlbumCover media={row.item} />
                 <span className="mg-badge mg-privacy">{row.kind}</span>
               </button>
               <div className="mg-card-body">

@@ -1,23 +1,23 @@
 # Graph Report - Project  (2026-12-12)
 
 ## Corpus Check
-- 504 files · ~387,850 words
+- 507 files · ~389,293 words
 - Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 66 file(s) not represented in the graph (top: .log 25, .css 21, (none) 11)
+- Unclassified: 68 file(s) not represented in the graph (top: .log 26, .css 22, (none) 11)
 
 ## Summary
-- 3524 nodes · 8479 edges · 186 communities (125 shown, 61 thin omitted)
-- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 96 edges (avg confidence: 0.85)
+- 3533 nodes · 8527 edges · 180 communities (118 shown, 62 thin omitted)
+- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 97 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `c700a90f`
+- Built from commit: `e66fc0e5`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - supabase.ts
-- supabase.ts
+- NotificationContext.tsx
 - lucide-react
 - Messenger.tsx
 - CallEngine
@@ -30,7 +30,7 @@
 - TaskModal
 - ref_node_assert
 - media-receipt-cleanup
-- uuid
+- convert.py
 - library-storage-links-http.mjs
 - storage.objects
 - messenger-call-engine.mjs
@@ -64,7 +64,7 @@
 - scan.js
 - public.user_file_metadata
 - FilePreview.tsx
-- streamly_internal.library_storage_control
+- messenger.ts
 - messenger-group-sharing-db.mjs
 - retired-storage-cleanup.mjs
 - steps
@@ -73,7 +73,7 @@
 - compilerOptions
 - messenger-calls.mjs
 - environment
-- devDependencies
+- package.json
 - account-login/index.ts
 - settings-navigation-diagnostic.mjs
 - FakeSession
@@ -85,29 +85,29 @@
 - Peer
 - streamly_internal.storage_migration_objects
 - PublicationTests
-- 20261019010000_messenger_group_sharing.sql
+- public.messenger_members
 - CollectorTests
 - notify-admin-registration/index.ts
 - email.ts
 - Peer
-- 20261212030000_album_sharing.sql
+- time
 - environment
 - environment
-- public.admin_analytics
+- authSession.ts
 - ReactionStore
 - messenger-media/index.ts
 - public.album_items
 - TemporaryShareModal.tsx
-- messenger-message-deletion.mjs
+- FileEntry
 - utils.js
 - parse.js
 - picomatch/package.json
 - scripts
 - public.photos
-- public.messenger_members
+- public.profiles
 - messenger-people.mjs
-- library-storage-links-db.mjs
-- audit-client-resilience.mjs
+- public.messenger_messages
+- 20261012010000_account_security_boundaries.sql
 - folder-uploads.mjs
 - media-uploads.mjs
 - PushTests
@@ -126,7 +126,7 @@
 - build-report.mjs
 - pdf-preview-access.mjs
 - 20261008050000_messenger_calls.sql
-- package.json
+- supabase
 - deploy.sh
 - library-storage-sign/index.ts
 - temporary-share/index.ts
@@ -136,18 +136,18 @@
 - ReadinessTests
 - temporary-share-server.mjs
 - public.internal_plan_file_operation
-- dependencies
+- settings-navigation.mjs
 - messenger-calls/index.ts
-- time
-- eslint.config.js
-- FileManager.tsx
+- push-dispatcher/dispatcher.py
+- fileOperations.ts
+- fileTree.ts
 - constants.js
 - apply-migrations.sh
 - backup-full.sh
 - tsconfig.json
 - mcp.json
 - start-web.sh
-- public.issue_initial_temporary_password
+- shared-image-gateway.mjs
 - automated-deploy.sh
 - backup-database.sh
 - bootstrap-supabase.sh
@@ -155,26 +155,20 @@
 - promote-first-admin.sh
 - sync-functions.sh
 - appHistory.ts
-- 20261108050000_file_deletion_locations.sql
-- 20261108090000_revocable_library_storage_links.sql
-- test-registration-email.mjs
+- media-reactions.mjs
+- media-upload-setup.sql
 - FileTypeIcon
 - single-final-video-publication.mjs
 - MessageVisibility
 - public.photos
-- 20260824213348_add_admin_profiles_and_storage_config.sql
-- content-context-db.mjs
 - CopyPlan
-- file-previews-diagnostic.mjs
 - 20260825193539_add_videos_and_config.sql
 - 20260902185650_add_pending_registrations.sql
 - GatewayTemplate
 - MigrationPreparation
-- photos
-- picomatch
 
 ## God Nodes (most connected - your core abstractions)
-1. `react` - 110 edges
+1. `react` - 112 edges
 2. `public.profiles` - 77 edges
 3. `storage.objects` - 69 edges
 4. `useAuth()` - 68 edges
@@ -182,93 +176,93 @@
 6. `supabase` - 60 edges
 7. `public.videos` - 60 edges
 8. `auth.users` - 53 edges
-9. `lucide-react` - 49 edges
+9. `lucide-react` - 50 edges
 10. `FileManager()` - 48 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Window` --references--> `validateMediaFile()`  [EXTRACTED]
-  tests/media-upload-harness.tsx → src/lib/mediaValidation.ts
 - `query()` --indirect_call--> `container()`  [INFERRED]
   tests/interruption-integrity.py → services/media-worker/validate.py
 - `ready()` --indirect_call--> `container()`  [INFERRED]
   tests/interruption-integrity.py → services/media-worker/validate.py
-- `public.messenger_assert()` --writes_to--> `storage.buckets`  [EXTRACTED]
-  supabase/migrations/20261008010000_messenger.sql → tests/media-upload-setup.sql
-- `guard_pending_file_storage` --triggers--> `storage.objects`  [EXTRACTED]
-  supabase/migrations/20261108050000_file_deletion_locations.sql → tests/media-upload-setup.sql
+- `public.get_file_preview_source()` --reads_from--> `storage.objects`  [EXTRACTED]
+  supabase/migrations/20261001000000_add_file_previews.sql → tests/media-upload-setup.sql
+- `public.get_preview_source_by_id()` --reads_from--> `storage.objects`  [EXTRACTED]
+  supabase/migrations/20261008020000_messenger_previews.sql → tests/media-upload-setup.sql
+- `guard_library_cache_write` --triggers--> `storage.objects`  [EXTRACTED]
+  supabase/migrations/20261108080000_library_preview_cache_locations.sql → tests/media-upload-setup.sql
 
 ## Import Cycles
 - 2-file cycle: `src/lib/authSession.ts -> src/lib/notifications.ts -> src/lib/authSession.ts`
 
-## Communities (186 total, 61 thin omitted)
+## Communities (180 total, 62 thin omitted)
 
 ### Community 0 - "supabase.ts"
 Cohesion: 0.03
-Nodes (81): react-dom, @supabase/supabase-js, ConfirmationProgress(), DeleteConfirmationProvider(), Pending, FileDropArea(), AuthContext, MessengerProvider() (+73 more)
+Nodes (91): react-dom, @supabase/supabase-js, ContentAction, MenuAnchor, ConfirmationProgress(), DeleteConfirmationProvider(), Pending, AuthContextValue (+83 more)
 
-### Community 1 - "supabase.ts"
-Cohesion: 0.08
-Nodes (59): NotificationSettings(), AuthContextValue, AuthProvider(), clearSavedPasswordSetup(), PasswordSetup, readableError(), empty, MessageCard() (+51 more)
+### Community 1 - "NotificationContext.tsx"
+Cohesion: 0.15
+Nodes (25): NotificationSettings(), empty, MessageCard(), NotificationContext, NotificationProvider(), NotificationSession(), useNotifications(), Value (+17 more)
 
 ### Community 2 - "lucide-react"
 Cohesion: 0.09
-Nodes (50): lucide-react, GalleryError(), GalleryToolbar(), HomePage(), HomePageProps, MediaTabs(), Tab, TabButton() (+42 more)
+Nodes (58): archive(), ContentContextMenu(), EditPhotoModal(), EditVideoModal(), FileDropArea(), GalleryError(), GalleryToolbar(), HomePage() (+50 more)
 
 ### Community 3 - "Messenger.tsx"
-Cohesion: 0.11
-Nodes (51): ConversationPane(), currentConversation(), Draft, FilePreview, MessageItem(), MessageReactions(), Messenger(), newDraft() (+43 more)
+Cohesion: 0.21
+Nodes (30): ConversationPane(), currentConversation(), Draft, FilePreview, MessageItem(), MessageReactions(), Messenger(), newDraft() (+22 more)
 
 ### Community 4 - "CallEngine"
 Cohesion: 0.06
-Nodes (20): browser, Peer, ToneContext, CallSession(), CallEngine, emptyCallState, friendly(), Peer (+12 more)
+Nodes (21): browser, Peer, ToneContext, CallSession(), CallEngine, CallState, emptyCallState, friendly() (+13 more)
 
 ### Community 5 - "ref_node_fs"
 Cohesion: 0.03
-Nodes (40): admins, barrier, createClient(), result, db, results, key, page (+32 more)
+Nodes (45): admins, barrier, createClient(), result, db, results, typescript, objects (+37 more)
 
 ### Community 6 - "react"
-Cohesion: 0.06
-Nodes (57): react, App(), AppContent(), getRoute(), Messenger, NavItem(), Route, UserStatistics (+49 more)
+Cohesion: 0.10
+Nodes (38): lucide-react, react, App(), AppContent(), getRoute(), Messenger, NavItem(), Route (+30 more)
 
 ### Community 7 - "AdminPage.tsx"
 Cohesion: 0.09
-Nodes (37): AddUserModal(), AdminPage(), AdminStatistics, AuthHeadersFn, EditUserModal(), PendingRegistration, PendingRegistrations(), Profile (+29 more)
+Nodes (38): AddUserModal(), AdminPage(), AdminStatistics, AuthHeadersFn, ChangeRoleModal(), EditUserModal(), PendingRegistration, PendingRegistrations() (+30 more)
 
 ### Community 8 - "PhotoLibrary.tsx"
-Cohesion: 0.09
-Nodes (60): AddToAlbum(), save(), submit(), AlbumForm(), submit(), AlbumContents(), AlbumLibrary(), changed() (+52 more)
+Cohesion: 0.13
+Nodes (45): AddToAlbum(), AlbumCover(), AlbumForm(), submit(), AlbumContents(), AlbumLibrary(), changed(), remove() (+37 more)
 
 ### Community 9 - "CallPanel.tsx"
-Cohesion: 0.16
-Nodes (10): AudioOutputState, bounded(), CallAudioOutput, isMobileAudioDevice(), OutputDevices, OutputElement, OutputKind, outputKind() (+2 more)
+Cohesion: 0.09
+Nodes (25): ActiveCall(), Avatar(), corners, duration(), ExpiredNotificationCall(), Media(), RemoteVideo(), SelfView() (+17 more)
 
 ### Community 10 - "AdminStatistics.tsx"
 Cohesion: 0.11
 Nodes (45): activityColumns, AdminStatistics(), fileColumns, mediaColumns, OwnerFilter(), sections, StorageDetails(), SummaryCards() (+37 more)
 
 ### Community 11 - "TaskModal"
-Cohesion: 0.09
-Nodes (43): ChangeRoleModal(), BatchUploadModal(), Item, EditPhotoModal(), EditVideoModal(), EditVideoModalProps, FileShareModal(), Grant (+35 more)
+Cohesion: 0.07
+Nodes (45): BatchUploadModal(), Item, EditVideoModalProps, FileShareModal(), Grant, message(), ShareUser, PhotoUploadModal() (+37 more)
 
 ### Community 12 - "ref_node_assert"
 Cohesion: 0.03
-Nodes (14): db, browser, browser, photoFile, videoFile, profiles, browser, browser (+6 more)
+Nodes (16): db, menu(), names, open(), db, browser, photoFile, videoFile (+8 more)
 
 ### Community 13 - "media-receipt-cleanup"
 Cohesion: 0.05
 Nodes (43): context, GLOBAL_S3_BUCKET, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL, TENANT_ID, interval, retries, start_period (+35 more)
 
-### Community 14 - "uuid"
-Cohesion: 0.18
-Nodes (5): export_workbook(), property_value(), clean_receipts(), main(), ReceiptCleanupTests
+### Community 14 - "convert.py"
+Cohesion: 0.13
+Nodes (11): allocate(), attribute(), packet(), parse(), receive(), block_network(), convert(), validate_legacy_workbook() (+3 more)
 
 ### Community 15 - "library-storage-links-http.mjs"
 Cohesion: 0.15
 Nodes (8): admin, options, outer, privateUrl, raw, resource, rows, source
 
 ### Community 16 - "storage.objects"
-Cohesion: 0.10
-Nodes (34): guard_validated_photo, guard_validated_video, media_jobs_pending, public.guard_validated_media(), public.media_upload_jobs, public.queue_media_upload(), guard_deleted_video, guard_deleted_video_job (+26 more)
+Cohesion: 0.07
+Nodes (54): guard_validated_photo, guard_validated_video, media_jobs_pending, public.guard_validated_media(), public.media_upload_jobs, public.queue_media_upload(), guard_deleted_video, guard_deleted_video_job (+46 more)
 
 ### Community 17 - "messenger-call-engine.mjs"
 Cohesion: 0.05
@@ -280,7 +274,7 @@ Nodes (4): Response, DiagnosticsTests, Response, StorageAudit
 
 ### Community 19 - "subprocess"
 Cohesion: 0.08
-Nodes (18): identifier(), inspect_snapshot(), issue(), reference(), main(), query(), clean(), report_error() (+10 more)
+Nodes (18): identifier(), inspect_snapshot(), issue(), reference(), main(), query(), prepare(), main() (+10 more)
 
 ### Community 20 - "messenger-notifications-worker.mjs"
 Cohesion: 0.07
@@ -291,8 +285,8 @@ Cohesion: 0.06
 Nodes (35): concurrency, cancel-in-progress, group, env, if, runs-on, steps, timeout-minutes (+27 more)
 
 ### Community 22 - "build_user_guide_en.py"
-Cohesion: 0.06
-Nodes (18): block_network(), convert(), validate_legacy_workbook(), validate_package(), package(), rejected(), GuideCanvas, GuideDoc (+10 more)
+Cohesion: 0.09
+Nodes (12): GuideCanvas, GuideDoc, inline(), screenshot(), shot_flow(), visual(), GuideCanvas, GuideDoc (+4 more)
 
 ### Community 23 - "analytics-collector"
 Cohesion: 0.06
@@ -304,11 +298,11 @@ Nodes (3): click(), openPhoto(), openVideo()
 
 ### Community 25 - "public.profiles"
 Cohesion: 0.07
-Nodes (39): pg_temp.check_true(), pg_temp.check_true(), account_password_established, pending_email_case_unique, pending_username_unique, profile_username_guard, profiles_username_unique, public.account_access_token_hook() (+31 more)
+Nodes (34): pg_temp.check_true(), pg_temp.check_true(), handle_new_user(), is_admin(), on_auth_user_created, profiles, promote_first_admin(), set_user_role() (+26 more)
 
 ### Community 26 - "uuid"
-Cohesion: 0.25
-Nodes (7): collect(), main(), rpc(), cpu_counters(), cpu_usage(), memory_usage(), monitor()
+Cohesion: 0.15
+Nodes (10): collect(), main(), rpc(), cpu_counters(), cpu_usage(), memory_usage(), monitor(), clean_receipts() (+2 more)
 
 ### Community 27 - "ref_npm_supabase"
 Cohesion: 0.08
@@ -327,8 +321,8 @@ Cohesion: 0.07
 Nodes (30): BROWSER_CHANNEL, BROWSER_ENGINE, VITE_SUPABASE_ANON_KEY, VITE_SUPABASE_URL, jobs, media-validation, validate, runs-on (+22 more)
 
 ### Community 31 - "useVideoPresentation.ts"
-Cohesion: 0.15
-Nodes (22): VideoPresentationControls(), usesNativeTouchPresentation(), useVideoCompletion(), useVideoControlsAutoHide(), capabilities(), empty, Snapshot, useVideoPresentation() (+14 more)
+Cohesion: 0.16
+Nodes (21): VideoPresentationControls(), usesNativeTouchPresentation(), useVideoCompletion(), useVideoControlsAutoHide(), capabilities(), empty, Snapshot, useVideoPresentation() (+13 more)
 
 ### Community 32 - "web"
 Cohesion: 0.07
@@ -344,7 +338,7 @@ Nodes (14): request(), AmbiguousPublication, CacheLocations, response(), api(), 
 
 ### Community 35 - "os"
 Cohesion: 0.18
-Nodes (13): auth_config(), backup(), directives(), main(), publish(), restart(), restore(), write() (+5 more)
+Nodes (10): auth_config(), backup(), directives(), main(), publish(), restart(), restore(), write() (+2 more)
 
 ### Community 36 - "json"
 Cohesion: 0.20
@@ -359,12 +353,12 @@ Cohesion: 0.08
 Nodes (23): context, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL, build, cap_add, cap_drop, cpus, environment (+15 more)
 
 ### Community 39 - "sql"
-Cohesion: 0.19
+Cohesion: 0.20
 Nodes (9): IntegrityWorkflows, demote(), react(), view(), publish(), main(), object_row(), remove_object() (+1 more)
 
 ### Community 40 - "@electric-sql/pglite"
-Cohesion: 0.05
-Nodes (33): @electric-sql/pglite, source, setupFileStorageFixture(), allowed, db, other, owner, db (+25 more)
+Cohesion: 0.04
+Nodes (42): @electric-sql/pglite@^0.5.8, @electric-sql/pglite, source, setupFileStorageFixture(), allowed, db, other, owner (+34 more)
 
 ### Community 41 - "media-job-storage-locations.mjs"
 Cohesion: 0.33
@@ -387,16 +381,16 @@ Cohesion: 0.11
 Nodes (4): depth(), isPathSeparator(), scan(), removeBackslashes()
 
 ### Community 46 - "public.user_file_metadata"
-Cohesion: 0.08
-Nodes (30): public.user_file_metadata, user_file_metadata_favorites, user_file_metadata_trash, public.touch_user_file_metadata_updated_at(), touch_user_file_metadata_updated_at, user_file_metadata_recent, user_file_metadata_name_search, public.can_read_user_file() (+22 more)
+Cohesion: 0.05
+Nodes (45): public.user_file_metadata, user_file_metadata_favorites, user_file_metadata_trash, public.touch_user_file_metadata_updated_at(), touch_user_file_metadata_updated_at, user_file_metadata_recent, user_file_metadata_name_search, public.can_read_user_file() (+37 more)
 
 ### Community 47 - "FilePreview.tsx"
-Cohesion: 0.14
-Nodes (19): FilePreview(), PdfFilePreview, State, clampZoom(), PdfFilePreview(), PdfPreviewBoundary, PdfPreviewUnavailable(), usePdfPresentation() (+11 more)
+Cohesion: 0.12
+Nodes (20): FilePreview(), PdfFilePreview, State, clampZoom(), PdfFilePreview(), PdfPreviewBoundary, PdfPreviewUnavailable(), Item (+12 more)
 
-### Community 48 - "streamly_internal.library_storage_control"
-Cohesion: 0.10
-Nodes (23): streamly_internal.library_storage_control, public.create_user_file_folder(), public.file_manager_objects(), public.guard_file_metadata_source(), public.resolve_user_file_location(), public.sync_file_catalog_metadata(), streamly_internal.current_file_objects, guard_library_file_metadata_write (+15 more)
+### Community 48 - "messenger.ts"
+Cohesion: 0.12
+Nodes (20): emptyValue, MessengerContext, MessengerSession(), MessengerValue, Typing, ChatAttachment, ChatEvent, chatFetch() (+12 more)
 
 ### Community 49 - "messenger-group-sharing-db.mjs"
 Cohesion: 0.15
@@ -430,21 +424,17 @@ Nodes (11): a, b, chat(), db, fifth, fourth, outsider, rpc() (+3 more)
 Cohesion: 0.14
 Nodes (13): environment, GOTRUE_DISABLE_SIGNUP, GOTRUE_HOOK_CUSTOM_ACCESS_TOKEN_ENABLED, GOTRUE_HOOK_CUSTOM_ACCESS_TOKEN_URI, GOTRUE_HOOK_SEND_EMAIL_ENABLED, GOTRUE_HOOK_SEND_EMAIL_URI, GOTRUE_MAILER_NOTIFICATIONS_PASSWORD_CHANGED_ENABLED, GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD (+5 more)
 
-### Community 57 - "devDependencies"
-Cohesion: 0.13
-Nodes (15): devDependencies, @electric-sql/pglite@^0.5.8, eslint@^9.39.5, tailwindcss@^4.3.3, @types/react@^18.3.5, @types/react-dom@^18.3.0, @types/tus-js-client@^1.8.0, typescript@^5.5.3 (+7 more)
+### Community 57 - "package.json"
+Cohesion: 0.05
+Nodes (51): dependencies, lucide-react@^0.446.0, pdfjs-dist@6.3.289, react@^18.3.1, react-dom@^18.3.1, @supabase/supabase-js@^2.57.4, tus-js-client@^4.3.1, @zip.js/zip.js@2.25.1 (+43 more)
 
 ### Community 58 - "account-login/index.ts"
 Cohesion: 0.21
 Nodes (6): hash(), headers, hex(), InputError, readSmallJson(), corsHeaders
 
-### Community 59 - "settings-navigation-diagnostic.mjs"
-Cohesion: 0.06
-Nodes (5): contexts, errors, contexts, errors, png
-
 ### Community 61 - "PUBLIC"
-Cohesion: 0.07
-Nodes (53): public.promote_first_admin(), public.set_user_role(), public.search_user_files(), public.resolve_public_user_file(), public.handle_new_user(), public.update_profile_names(), public.get_media_reaction_users(), public.analytics_admin_action() (+45 more)
+Cohesion: 0.05
+Nodes (68): public.promote_first_admin(), public.set_user_role(), public.promote_first_admin(), public.search_user_files(), public.resolve_public_user_file(), public.handle_new_user(), public.update_profile_names(), public.get_media_reaction_users() (+60 more)
 
 ### Community 62 - "group-media-upload-db.mjs"
 Cohesion: 0.22
@@ -455,20 +445,20 @@ Cohesion: 0.33
 Nodes (3): AuditSafety, fixture(), workspace_fixture()
 
 ### Community 64 - "20261002000000_admin_analytics.sql"
-Cohesion: 0.10
-Nodes (31): analytics_events_actor, analytics_events_content, analytics_events_time, analytics_file, analytics_file_fk, analytics_login, analytics_owner, analytics_photo (+23 more)
+Cohesion: 0.05
+Nodes (50): analytics_activity_account, analytics_activity_actor, analytics_activity_content, analytics_activity_folder, analytics_activity_time, analytics_events_actor, analytics_events_content, analytics_events_time (+42 more)
 
 ### Community 65 - "picomatch"
 Cohesion: 0.21
 Nodes (4): picomatch(), isObject(), picomatch(), isWindows()
 
 ### Community 67 - "streamly_internal.storage_migration_objects"
-Cohesion: 0.11
-Nodes (21): public.get_file_preview_source(), public.get_preview_source_by_id(), public.is_retired_library_object(), public.photo_deletion_objects(), public.video_deletion_objects(), streamly_internal.library_media_objects, streamly_internal.resolve_library_image(), streamly_internal.storage_migration_objects (+13 more)
+Cohesion: 0.07
+Nodes (31): public.check_video_playback(), public.video_playback_allowed(), public.video_playback_grants, video_playback_grants_expiry, public.video_playback_allowed(), public.get_file_preview_source(), public.get_preview_source_by_id(), public.is_retired_library_object() (+23 more)
 
-### Community 69 - "20261019010000_messenger_group_sharing.sql"
-Cohesion: 0.17
-Nodes (12): media_share_changed, media_shares_group, media_shares_recipient, messenger_group_access_changed, messenger_notification_conversation, public.media_access_for_user(), public.media_share_changed(), public.media_shares (+4 more)
+### Community 69 - "public.messenger_members"
+Cohesion: 0.11
+Nodes (24): messenger_member_inbox, messenger_one_owner, messenger_owner_departed, public.messenger_conversation_json(), public.messenger_conversations, public.messenger_member(), public.messenger_members, public.messenger_notify() (+16 more)
 
 ### Community 70 - "CollectorTests"
 Cohesion: 0.23
@@ -482,9 +472,9 @@ Nodes (6): corsHeaders, corsHeaders, customerEmailsEnabled(), deliverEmail(), es
 Cohesion: 0.36
 Nodes (10): configuredSender(), deliverEmailImpl(), EmailResult, safeEmailLog(), sendEmail(), appendTemporaryPassword(), approvalPassword(), encode() (+2 more)
 
-### Community 74 - "20261212030000_album_sharing.sql"
-Cohesion: 0.14
-Nodes (12): public.media_sharing_rpc(), public.bulk_media(), album_grant_groups, album_grant_users, album_grants_touch, public.album_grants, public.album_grants_changed(), public.album_sharing_rpc() (+4 more)
+### Community 74 - "time"
+Cohesion: 0.18
+Nodes (10): dispatch_once(), main(), cache_absent(), create_user(), jobs(), metadata(), preview(), ready() (+2 more)
 
 ### Community 75 - "environment"
 Cohesion: 0.18
@@ -494,9 +484,9 @@ Nodes (10): SEED_SELF_HOST, STUN_URLS, TURN_SHARED_SECRET, TURN_URLS, environmen
 Cohesion: 0.18
 Nodes (10): ADMIN_NOTIFICATION_RECIPIENTS, CUSTOMER_EMAILS_ENABLED, RESEND_API_KEY, RESEND_FROM_EMAIL, RESEND_FROM_NAME, SITE_NAME, SITE_URL, environment (+2 more)
 
-### Community 77 - "public.admin_analytics"
-Cohesion: 0.09
-Nodes (15): analytics_activity_account, analytics_activity_actor, analytics_activity_content, analytics_activity_folder, analytics_activity_time, public.analytics_activity, public.analytics_config, public.analytics_storage_snapshot (+7 more)
+### Community 77 - "authSession.ts"
+Cohesion: 0.21
+Nodes (19): activeSession(), authenticatedFetch(), authenticatedRequest(), cleanup, installSession(), prepareSignIn(), refreshRejectedSession(), announceSignedIn() (+11 more)
 
 ### Community 79 - "messenger-media/index.ts"
 Cohesion: 0.25
@@ -507,12 +497,12 @@ Cohesion: 0.23
 Nodes (13): public.selected_media_storage(), album_changed, album_page, album_photo, album_single_cover, album_video, media_album_owner, public.album_items (+5 more)
 
 ### Community 81 - "TemporaryShareModal.tsx"
-Cohesion: 0.35
-Nodes (9): TemporaryShareModal(), appBasePath(), temporarySharePath(), temporaryShareRoute(), createTemporaryLink(), getTemporaryLink(), revokeTemporaryLink(), ShareTarget (+1 more)
+Cohesion: 0.31
+Nodes (10): TemporaryShareModal(), appBasePath(), temporarySharePath(), temporaryShareRoute(), createTemporaryLink(), getTemporaryLink(), revokeTemporaryLink(), ShareTarget (+2 more)
 
-### Community 82 - "messenger-message-deletion.mjs"
+### Community 82 - "FileEntry"
 Cohesion: 0.22
-Nodes (6): a, b, chat(), db, sql(), stranger
+Nodes (12): drain(), FileVideoThumbnail(), pending, FileLocation, FileObject, resolveFileLocation(), FileEntry, crcTable (+4 more)
 
 ### Community 84 - "parse.js"
 Cohesion: 0.42
@@ -528,23 +518,23 @@ Nodes (10): scripts, build, dev, lint, prebuild, predev, preview, test:core (+2 
 
 ### Community 87 - "public.photos"
 Cohesion: 0.07
-Nodes (31): public.get_storage_base_path(), public.storage_settings, public.get_file_server_url(), photos_edited_name_unique, public.validate_photo_name(), validate_photo_name, media_reactions_details, media_reactions_user (+23 more)
+Nodes (30): public.get_storage_base_path(), public.storage_settings, public.get_file_server_url(), photos_edited_name_unique, public.validate_photo_name(), validate_photo_name, media_reactions_details, media_reactions_user (+22 more)
 
-### Community 88 - "public.messenger_members"
-Cohesion: 0.08
-Nodes (56): messenger_attachment_cleanup, messenger_attachment_conversation, messenger_attachment_message, messenger_attachment_pending, messenger_member_inbox, messenger_message_search, messenger_one_owner, messenger_owner_departed (+48 more)
+### Community 88 - "public.profiles"
+Cohesion: 0.14
+Nodes (28): public.registration_email_exists(), messenger_attachment_cleanup, messenger_attachment_conversation, messenger_attachment_message, messenger_attachment_pending, messenger_receipt_message, messenger_session_expiry, public.messenger_active() (+20 more)
 
 ### Community 89 - "messenger-people.mjs"
 Cohesion: 0.22
 Nodes (6): a, b, chat(), db, outsider, sql()
 
-### Community 90 - "library-storage-links-db.mjs"
-Cohesion: 0.28
-Nodes (8): check(), db, otherSid, owner, resolve(), sid, sql(), viewer
+### Community 90 - "public.messenger_messages"
+Cohesion: 0.19
+Nodes (13): messenger_message_search, messenger_reply_reference, messenger_sender_rate, public.messenger_messages, messenger_hidden_by_user, public.messenger_attachment(), public.messenger_conversation_json(), public.messenger_message_hides (+5 more)
 
-### Community 91 - "audit-client-resilience.mjs"
-Cohesion: 0.22
-Nodes (4): entry, folderModule, publicModule, settingsModule
+### Community 91 - "20261012010000_account_security_boundaries.sql"
+Cohesion: 0.18
+Nodes (10): guard_administrator_activation, guard_administrator_auth_delete, guard_administrator_auth_disable, guard_administrator_profile_delete, guard_administrator_profile_role, public.active_account(), public.enforce_active_account(), public.guard_last_active_administrator() (+2 more)
 
 ### Community 92 - "folder-uploads.mjs"
 Cohesion: 0.16
@@ -563,8 +553,8 @@ Cohesion: 0.39
 Nodes (7): check(), db, denied(), login(), query(), readable(), save()
 
 ### Community 100 - "public.file_preview_jobs"
-Cohesion: 0.09
-Nodes (32): file_preview_deleted, file_preview_metadata_changed, file_preview_queue, file_preview_source_changed, public.claim_file_preview(), public.enqueue_file_preview_cleanup(), public.file_preview_cleanup, public.file_preview_jobs (+24 more)
+Cohesion: 0.08
+Nodes (33): file_preview_deleted, file_preview_metadata_changed, file_preview_queue, file_preview_source_changed, public.claim_file_preview(), public.enqueue_file_preview_cleanup(), public.file_preview_cleanup, public.file_preview_jobs (+25 more)
 
 ### Community 101 - "notification-core.js"
 Cohesion: 0.52
@@ -575,24 +565,24 @@ Cohesion: 0.48
 Nodes (5): closeCall(), deliver(), foreground(), inScope(), reconcileCalls()
 
 ### Community 103 - "folderUploads.ts"
-Cohesion: 0.23
-Nodes (12): DirectoryHandle, Entry, folderPickerNotice, planUploads(), selectDirectory(), visit(), selectDrop(), visit() (+4 more)
+Cohesion: 0.14
+Nodes (21): Entry, Metadata, SearchRow, UploadItem, Clipboard, FileClipboardContext, useFileClipboard(), DeleteConfirmation (+13 more)
 
 ### Community 104 - "ref_node_path"
 Cohesion: 0.05
-Nodes (31): @zip.js/zip.js@2.25.1, playwright@^1.58.2, playwright, vite, @vitejs/plugin-react, @zip.js/zip.js, suites, completeFrame() (+23 more)
+Nodes (29): playwright@^1.58.2, playwright, vite, @vitejs/plugin-react, suites, completeFrame(), geometry(), landscapeIdle() (+21 more)
 
 ### Community 105 - "admin-statistics-reset-db.mjs"
-Cohesion: 0.18
-Nodes (9): env, headers, results, script, actor(), dashboard(), db, query() (+1 more)
+Cohesion: 0.12
+Nodes (13): key, page, result, source, env, headers, results, script (+5 more)
 
 ### Community 106 - "main"
 Cohesion: 0.38
 Nodes (5): main(), command(), http(), jwt(), sql()
 
 ### Community 107 - "public.messenger_notification_payload"
-Cohesion: 0.16
-Nodes (19): public.queue_file_preview(), messenger_call_notification, messenger_message_notification, messenger_notification_expiry, messenger_notification_inbox, messenger_push_pending, messenger_push_user, public.messenger_notification_enqueue() (+11 more)
+Cohesion: 0.17
+Nodes (18): messenger_call_notification, messenger_message_notification, messenger_notification_expiry, messenger_notification_inbox, messenger_push_pending, messenger_push_user, public.messenger_notification_enqueue(), public.messenger_notification_events (+10 more)
 
 ### Community 108 - "build-report.mjs"
 Cohesion: 0.40
@@ -603,12 +593,12 @@ Cohesion: 0.24
 Nodes (8): createClient(), db, fetchStorage(), formatExports, install(), log, sql(), tokens
 
 ### Community 110 - "20261008050000_messenger_calls.sql"
-Cohesion: 0.17
-Nodes (19): messenger_call_history_guard, messenger_call_notifications, messenger_call_signal_expiry, messenger_call_signal_inbox, messenger_call_timeline, messenger_calls_unfinished, messenger_one_call_per_conversation, messenger_one_call_per_user (+11 more)
+Cohesion: 0.14
+Nodes (20): messenger_call_history_guard, messenger_call_notifications, messenger_call_signal_expiry, messenger_call_signal_inbox, messenger_calls_unfinished, messenger_one_call_per_conversation, messenger_one_call_per_user, public.messenger_call_finish() (+12 more)
 
-### Community 111 - "package.json"
-Cohesion: 0.15
-Nodes (12): postcss@^8.5.29, @tailwindcss/postcss@^4.3.3, name, overrides, picomatch, @typescript-eslint/typescript-estree, private, type (+4 more)
+### Community 111 - "supabase"
+Cohesion: 0.23
+Nodes (13): Person, Props, ReactionBar(), ReactionControl(), ReactionDetails(), reactionViewport(), Entry, MediaType (+5 more)
 
 ### Community 112 - "deploy.sh"
 Cohesion: 0.53
@@ -619,8 +609,8 @@ Cohesion: 0.40
 Nodes (3): headers, json(), unavailable()
 
 ### Community 115 - "ref_node_crypto"
-Cohesion: 0.06
-Nodes (17): picked, client, credentials, env, logs, source, access, admin (+9 more)
+Cohesion: 0.07
+Nodes (17): picked, client, credentials, env, logs, source, a, b (+9 more)
 
 ### Community 116 - "file-previews.mjs"
 Cohesion: 0.40
@@ -634,93 +624,69 @@ Nodes (7): created, link, storageCalls, stored, tableReads, token, tokens
 Cohesion: 0.26
 Nodes (7): file_operation_pending, public.begin_file_operation(), public.file_operation_receipts, public.file_operation_step(), public.finish_file_operation(), public.stop_file_operation_tracking(), public.unfinished_file_operations()
 
-### Community 121 - "dependencies"
-Cohesion: 0.17
-Nodes (11): dependencies, lucide-react@^0.446.0, pdfjs-dist@6.3.289, react@^18.3.1, react-dom@^18.3.1, @supabase/supabase-js@^2.57.4, tus-js-client@^4.3.1, pdfjs-dist (+3 more)
+### Community 123 - "push-dispatcher/dispatcher.py"
+Cohesion: 0.15
+Nodes (7): deliver(), endpoint_allowed(), load_key(), main(), PushSession, rpc(), ttl_for()
 
-### Community 123 - "time"
-Cohesion: 0.10
-Nodes (17): dispatch_once(), main(), deliver(), endpoint_allowed(), load_key(), main(), PushSession, rpc() (+9 more)
+### Community 124 - "fileOperations.ts"
+Cohesion: 0.24
+Nodes (10): checkpoint(), copyName(), executeFileOperation(), FileOperationPlan, planFileOperation(), preparePlan(), ServerPlan, stopFileOperationTracking() (+2 more)
 
-### Community 124 - "eslint.config.js"
-Cohesion: 0.18
-Nodes (10): @eslint/js@^9.39.5, eslint-plugin-react-hooks@^5.1.0-rc.0, eslint-plugin-react-refresh@^0.4.11, globals@^15.9.0, typescript-eslint@^8.71.1, @eslint/js, eslint-plugin-react-hooks, eslint-plugin-react-refresh (+2 more)
-
-### Community 125 - "FileManager.tsx"
-Cohesion: 0.10
-Nodes (43): EmptyState(), Entry, FileManager(), entryFromMetadata(), Metadata, SearchRow, UploadItem, uploadLargeFile() (+35 more)
+### Community 125 - "fileTree.ts"
+Cohesion: 0.25
+Nodes (13): Branch, FileTree(), hierarchy(), Node, FolderDestinationPicker(), listFileObjects(), ancestorPaths(), FilePage (+5 more)
 
 ### Community 126 - "constants.js"
 Cohesion: 0.40
 Nodes (4): extglobChars(), POSIX_CHARS, POSIX_REGEX_SOURCE, WINDOWS_CHARS
 
-### Community 132 - "public.issue_initial_temporary_password"
-Cohesion: 0.29
-Nodes (4): public.claim_registration_email(), public.registration_email_deliveries, public.finish_account_activation(), public.issue_initial_temporary_password()
+### Community 132 - "shared-image-gateway.mjs"
+Cohesion: 0.18
+Nodes (6): access, admin, env, headers, resource, rows
 
 ### Community 147 - "appHistory.ts"
 Cohesion: 0.20
 Nodes (16): FileView, Location, readLocation(), root, urlFor(), useFileNavigation(), useSettingsNavigation(), goBackAfterConfirmation() (+8 more)
 
-### Community 148 - "20261108050000_file_deletion_locations.sql"
-Cohesion: 0.17
-Nodes (10): file_deletion_pending_path, guard_pending_file_metadata, guard_pending_file_storage, public.begin_user_file_deletion(), public.finish_user_file_deletion(), public.guard_pending_file_metadata(), public.guard_pending_file_storage(), public.user_file_deletion_objects() (+2 more)
-
-### Community 149 - "20261108090000_revocable_library_storage_links.sql"
-Cohesion: 0.18
-Nodes (12): public.check_video_playback(), public.video_playback_allowed(), public.video_playback_grants, video_playback_grants_expiry, public.video_playback_allowed(), public.resolve_shared_image(), library_storage_link_grants_expiry, public.check_library_storage_link() (+4 more)
-
-### Community 150 - "test-registration-email.mjs"
-Cohesion: 0.25
-Nodes (5): client, db, env, logs, sent
+### Community 149 - "media-upload-setup.sql"
+Cohesion: 0.33
+Nodes (3): public.account_activation, public.photos, storage.buckets
 
 ### Community 151 - "FileTypeIcon"
-Cohesion: 0.16
-Nodes (17): AuthenticatedThumbnail(), dateLabel(), FileCard(), fileIcon(), formatSize(), kindLabel(), documents, FileTypeIcon() (+9 more)
+Cohesion: 0.17
+Nodes (18): AuthenticatedThumbnail(), dateLabel(), EmptyState(), FileCard(), fileIcon(), FileManager(), entryFromMetadata(), formatSize() (+10 more)
 
 ### Community 152 - "single-final-video-publication.mjs"
 Cohesion: 0.48
 Nodes (5): db, prepare(), publish(), root(), sql()
 
 ### Community 154 - "public.photos"
-Cohesion: 0.70
-Nodes (4): idx_photos_created_at, idx_photos_owner_id, idx_photos_visibility, public.photos
-
-### Community 155 - "20260824213348_add_admin_profiles_and_storage_config.sql"
-Cohesion: 0.26
-Nodes (8): handle_new_user(), is_admin(), on_auth_user_created, profiles, promote_first_admin(), set_user_role(), storage_locations, public.promote_first_admin()
-
-### Community 158 - "file-previews-diagnostic.mjs"
-Cohesion: 0.40
-Nodes (3): menu(), names, open()
+Cohesion: 0.33
+Nodes (7): idx_photos_created_at, idx_photos_owner_id, idx_photos_visibility, public.photos, idx_photos_created_at, idx_photos_owner_id, photos
 
 ### Community 159 - "20260825193539_add_videos_and_config.sql"
 Cohesion: 0.53
 Nodes (5): app_config, idx_videos_created_at, idx_videos_owner_id, idx_videos_visibility, videos
 
-### Community 184 - "photos"
-Cohesion: 0.83
-Nodes (3): idx_photos_created_at, idx_photos_owner_id, photos
-
 ## Knowledge Gaps
 - **3 isolated node(s):** `STREAMLY_PROJECT_ROOT`, `STREAMLY_REALTIME_SEED`, `STREAMLY_PROJECT_ROOT`
-  These have ≤1 connection - possible missing edges. (Counts symbols only; 1332 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **61 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges. (Counts symbols only; 1334 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **62 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `react` connect `react` to `supabase.ts`, `supabase.ts`, `lucide-react`, `Messenger.tsx`, `AdminPage.tsx`, `PhotoLibrary.tsx`, `AdminStatistics.tsx`, `TaskModal`, `package.json`, `FilePreview.tsx`, `TemporaryShareModal.tsx`, `appHistory.ts`, `dependencies`, `FileManager.tsx`, `useVideoPresentation.ts`?**
-  _High betweenness centrality (0.064) - this node is a cross-community bridge._
+- **Why does `react` connect `react` to `supabase.ts`, `NotificationContext.tsx`, `lucide-react`, `Messenger.tsx`, `AdminPage.tsx`, `PhotoLibrary.tsx`, `CallPanel.tsx`, `AdminStatistics.tsx`, `TaskModal`, `appHistory.ts`, `useVideoPresentation.ts`, `FilePreview.tsx`, `messenger.ts`, `package.json`, `TemporaryShareModal.tsx`, `FileEntry`, `folderUploads.ts`, `supabase`, `fileTree.ts`?**
+  _High betweenness centrality (0.062) - this node is a cross-community bridge._
 - **What connects `STREAMLY_PROJECT_ROOT`, `STREAMLY_REALTIME_SEED`, `STREAMLY_PROJECT_ROOT` to the rest of the system?**
   _3 weakly-connected nodes found - possible missing edges._
 - **Should `supabase.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.03238919485969053 - nodes in this community are weakly interconnected._
-- **Why does `@supabase/supabase-js` connect `supabase.ts` to `supabase.ts`, `lucide-react`, `library-storage-links-http.mjs`, `package.json`, `dependencies`?**
-  _High betweenness centrality (0.051) - this node is a cross-community bridge._
-- **Should `supabase.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.07757885763000852 - nodes in this community are weakly interconnected._
-- **Why does `@electric-sql/pglite` connect `@electric-sql/pglite` to `test-file-sharing.mjs`, `ref_node_fs`, `media-job-storage-locations.mjs`, `pdf-preview-access.mjs`, `package.json`, `retired-storage-cleanup.mjs`, `storage-location-compatibility.mjs`, `single-final-video-publication.mjs`, `devDependencies`, `library-storage-links-db.mjs`, `media-albums-db.mjs`, `group-media-upload-db.mjs`?**
-  _High betweenness centrality (0.033) - this node is a cross-community bridge._
+  _Cohesion score 0.02973379132674968 - nodes in this community are weakly interconnected._
+- **Why does `@supabase/supabase-js` connect `supabase.ts` to `package.json`, `lucide-react`, `authSession.ts`, `library-storage-links-http.mjs`?**
+  _High betweenness centrality (0.045) - this node is a cross-community bridge._
 - **Should `lucide-react` be split into smaller, more focused modules?**
-  _Cohesion score 0.08671328671328671 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.08548479632816983 - nodes in this community are weakly interconnected._
+- **Why does `typescript` connect `ref_node_fs` to `shared-image-gateway.mjs`, `@electric-sql/pglite`, `pdf-preview-access.mjs`, `library-storage-links-http.mjs`, `messenger-call-engine.mjs`, `ref_node_crypto`, `temporary-share-server.mjs`, `package.json`, `folder-uploads.mjs`, `picomatch-security.mjs`, `group-media-upload-db.mjs`?**
+  _High betweenness centrality (0.035) - this node is a cross-community bridge._
+- **Should `CallEngine` be split into smaller, more focused modules?**
+  _Cohesion score 0.05540499849442939 - nodes in this community are weakly interconnected._

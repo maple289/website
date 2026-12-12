@@ -6,7 +6,9 @@ Docker and Compose builds enable Select and My Albums by default. Set `VITE_MEDI
 
 With `VITE_MEDIA_COLLECTIONS=true` at build time, choose **Select** beside the gallery controls. Click or tap cards, or move focus to their checkboxes and press Space. Select all shown operates on the current filter, search and page. The bottom toolbar on touch screens scrolls in short landscape viewports. Escape leaves selection when no modal or menu owns input. Task and confirmation dialogs keep their explicit Close or Cancel rules.
 
-**My Albums** opens private collections. Create an album here or from a selection. Add videos or Add photos takes you to the corresponding gallery with the destination preselected in Add to Album. You can also choose multiple albums. Open an album to filter, preview or play items and select a new cover. The card menu edits the name and description, manages sharing and 24-hour links, or deletes the collection.
+**My Albums** opens private collections. Choose **Add media** from an album’s menu or open the album and use **Add media**. Search your photos and ready videos, select both types together, then confirm the count. Existing members are marked **Already added**. Changing the search, type or page resets the selection. To add media to several albums or create a new album from a selection, use **Select** and **Add to Album** in My Videos or My Photos.
+
+Open an album to filter, preview or play items and select a new cover. The card menu also edits the name and description, manages sharing and 24-hour links, or deletes the collection.
 
 | Operation | Result |
 | --- | --- |

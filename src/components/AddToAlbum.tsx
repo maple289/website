@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useGuardedClose } from '@/hooks/useGuardedClose';
 import type { Media } from '@/hooks/useMediaSelection';
-import { albumRef, listAlbums, manageAlbum, mediaRefs, type Album } from '@/lib/mediaAlbums';
-import { useDeleteConfirmation } from '@/lib/deleteConfirmation';
+import { listAlbums, type Album } from '@/lib/mediaAlbums';
+import { useAlbumAddition } from '@/hooks/useAlbumAddition';
 import { TaskModal } from './TaskModal';
 import './Messenger.css';
 
@@ -13,12 +13,11 @@ export function AddToAlbum({ rows, close, saved }: { rows: Media[]; close: () =>
   const [ids, setIds] = useState<string[]>([]);
   const [create, setCreate] = useState(false);
   const [name, setName] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const lock = useRef(false);
+  const [loadError, setLoadError] = useState('');
+  const destinations = albums.filter((a) => ids.includes(a.id));
+  const { busy, error, submit } = useAlbumAddition(rows, destinations, saved, create ? name : undefined);
   const [modified, setModified] = useState(false);
   const cancel = useGuardedClose(close, modified || !!name, busy);
-  const { requestDelete } = useDeleteConfirmation();
   useEffect(() => {
     let active = true;
     void listAlbums(owner)
@@ -30,49 +29,12 @@ export function AddToAlbum({ rows, close, saved }: { rows: Media[]; close: () =>
         }
       })
       .catch(() => {
-        if (active) setError('Could not load albums.');
+        if (active) setLoadError('Could not load albums.');
       });
     return () => {
       active = false;
     };
   }, [owner]);
-  const destinations = albums.filter((a) => ids.includes(a.id));
-  const shared = destinations.filter((a) => a.shared);
-  async function save() {
-    if (lock.current) return;
-    lock.current = true;
-    setBusy(true);
-    try {
-      const items = mediaRefs(rows);
-      if (create) await manageAlbum('create', { name, items });
-      else
-        await manageAlbum('add', {
-          albums: destinations.map((a) => ({ ...albumRef(a), confirmShared: a.shared })),
-          items,
-        });
-      saved();
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
-  }
-  function submit() {
-    if (!create && shared.length) {
-      void requestDelete({
-        title: 'Add to shared albums',
-        message:
-          'Adding ' +
-          rows.length +
-          ' items to ' +
-          shared.map((a) => a.name).join(', ') +
-          ' will give existing album recipients access.',
-        confirmLabel: 'Add and share',
-        processingLabel: 'Adding…',
-        tone: 'primary',
-        onConfirm: save,
-      });
-    } else void save().catch((e) => setError(e.message));
-  }
   return (
     <TaskModal className="chat-modal" aria-label="Add to Album">
       <section className="chat-dialog">
@@ -111,7 +73,7 @@ export function AddToAlbum({ rows, close, saved }: { rows: Media[]; close: () =>
               </label>
             ))
           )}
-          {error && <p role="alert">{error}</p>}
+          {(error || loadError) && <p role="alert">{error || loadError}</p>}
         </div>
         <footer>
           <button disabled={busy} onClick={cancel}>

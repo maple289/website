@@ -19,6 +19,36 @@ export type Album = {
 };
 export const albumRef = ({ id, revision }: Album) => ({ id, revision });
 export const mediaRefs = (rows: Media[]) => rows.map(({ kind, item }) => ({ kind, id: item.id }));
+
+// Keep the embedded relation a left join so non-members are returned too.
+// Paging each type independently keeps both visible even in a mostly-video library.
+export async function albumCandidates(album: Album, filter: string, search: string, page: number, signal: AbortSignal) {
+  const size = filter === 'all' ? 24 : 48;
+  const members = new Set<string>();
+  async function load(kind: Media['kind']) {
+    if (filter !== 'all' && filter !== kind) return { rows: [], more: false };
+    const query = supabase.from(kind === 'video' ? 'videos' : 'photos')
+      .select('*,album_items(album_id)')
+      .eq('owner_id', album.owner_id)
+      .eq('album_items.album_id', album.id);
+    if (kind === 'video') query.eq('processing_status', 'ready');
+    if (search) query.ilike('file_name', '%' + search.replace(/[\\%_]/g, '\\$&') + '%');
+    const { data, error } = await query.order('created_at', { ascending: false }).order('id')
+      .range(page * size, page * size + size).abortSignal(signal);
+    if (error) throw error;
+    const rows: Media[] = [];
+    for (const { album_items, ...item } of data.slice(0, size)) {
+      if (item.owner_id !== album.owner_id || (kind === 'video' && item.processing_status !== 'ready')) continue;
+      if (album_items.length) members.add(kind + ':' + item.id);
+      rows.push(kind === 'video' ? { kind, item: item as Video } : { kind, item: item as Photo });
+    }
+    return { rows, more: data.length > size };
+  }
+  const [videos, photos] = await Promise.all([load('video'), load('photo')]);
+  const rows = [...videos.rows, ...photos.rows].sort((a, b) => b.item.created_at.localeCompare(a.item.created_at));
+  return { rows, members, more: videos.more || photos.more };
+}
+
 export async function manageAlbum(action: string, data: object) {
   const result = await supabase.rpc('manage_album', { p_action: action, p_data: data });
   if (result.error || !result.data) throw new Error(result.error?.message || 'Could not confirm album changes.');
