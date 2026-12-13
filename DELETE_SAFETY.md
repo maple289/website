@@ -26,6 +26,14 @@ added. Failed cleanup leaves the prepared item in Trash and retains its timestam
 for retries; completed targets are skipped. All mutation callers remain inside
 the existing guarded callback. No production records are changed by browser tests.
 
+For a transition into Trash that changes only the timestamp, the metadata
+guard checks the existing file binding by object ID, bucket and decoded path.
+Unchanged virtual folders keep their catalog identity. Structural updates,
+restores and legacy storage still use the full guard. A database cancellation
+of the atomic Trash step rolls back that move. The UI distinguishes this from
+a later storage failure and never starts permanent cleanup without a confirmed
+Trash timestamp for that target.
+
 Unicode File Storage names keep the existing virtual paths, public IDs, ownership,
 Trash state and transfer receipts. The server resolves unsupported object-API
 characters through the private `users/<owner>/files-utf8/` namespace. Permanent

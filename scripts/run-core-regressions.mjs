@@ -3,6 +3,7 @@ const suites = [
   'tests/media-albums-db.mjs', 'tests/media-album-storage-db.mjs', 'tests/temporary-album-link.mjs',
   'tests/folder-uploads.mjs',
   'tests/folder-uploads-db.mjs',
+  'tests/large-folder-trash.mjs',
   'tests/picomatch-security.mjs',
   'tests/pdf-preview-access.mjs',
   'tests/audit-account-security.mjs', 'tests/audit-media-security.mjs', 'tests/audit-client-resilience.mjs',

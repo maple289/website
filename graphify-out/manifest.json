@@ -463,9 +463,9 @@
     "semantic_hash": "f52abd41693579b92756b3b31a56c426"
   },
   "scripts/run-core-regressions.mjs": {
-    "mtime": 1797081742.190109,
-    "seen": 1797082333.9711418,
-    "ast_hash": "c3f563757dfcf5a813a1626ee38e817b",
+    "mtime": 1797124694.2365792,
+    "seen": 1797124750.3543036,
+    "ast_hash": "2541bf736d0512e94138e610f51b7b04",
     "semantic_hash": ""
   },
   "scripts/run-ui-regressions.mjs": {
@@ -691,9 +691,9 @@
     "semantic_hash": ""
   },
   "src/components/FileManager.tsx": {
-    "mtime": 1797121391.2890177,
-    "seen": 1797121503.2745218,
-    "ast_hash": "bb01a00edac949b495e77d85c3d20f4f",
+    "mtime": 1797124648.889933,
+    "seen": 1797124750.3543851,
+    "ast_hash": "2b023f19d12a6eee89ee71550633f34e",
     "semantic_hash": ""
   },
   "src/components/FilePreview.tsx": {
@@ -1597,9 +1597,9 @@
     "semantic_hash": "2b4f8922ab1e96e9b58ee842060b3161"
   },
   "tests/file-delete-shortcuts.mjs": {
-    "mtime": 1796956354.3832753,
-    "seen": 1796956462.9484684,
-    "ast_hash": "fc59d47c8b29027d18f90407eebc3d09",
+    "mtime": 1797124719.6501546,
+    "seen": 1797124750.3548386,
+    "ast_hash": "1bba4e7d2a2c53f38beefe00cea63bfc",
     "semantic_hash": ""
   },
   "tests/file-integrity-harness.tsx": {
@@ -1645,9 +1645,9 @@
     "semantic_hash": "2d2ab9d4b5c35bacecc93edfc1c4013d"
   },
   "tests/file-storage-fixture.mjs": {
-    "mtime": 1797121055.5944831,
-    "seen": 1797121503.274992,
-    "ast_hash": "d3834658b79bfd703e65acc98e366cf4",
+    "mtime": 1797124580.9957504,
+    "seen": 1797124750.3548558,
+    "ast_hash": "0b884dd6375898e6e9aecc7fab8ed862",
     "semantic_hash": ""
   },
   "tests/file-trash.mjs": {
@@ -2419,9 +2419,9 @@
     "semantic_hash": ""
   },
   "DELETE_SAFETY.md": {
-    "mtime": 1797099362.5548651,
-    "seen": 1797099701.0043805,
-    "ast_hash": "93ab751b28cdc51596bccc50786a9dc8",
+    "mtime": 1797124650.1027408,
+    "seen": 1797124750.3550854,
+    "ast_hash": "4d181f3d205cc683376d84fb0173f3fe",
     "semantic_hash": ""
   },
   "DEPLOYMENT.md": {
@@ -3325,26 +3325,26 @@
     "semantic_hash": ""
   },
   "output/folder-uploads/firefox-1440.png": {
-    "mtime": 1795531898.5206542,
-    "seen": 1795531941.53893,
+    "mtime": 1797121635.1804085,
+    "seen": 1797124750.355227,
     "ast_hash": "648935bfabeca1887e905c8ccc023cf0",
     "semantic_hash": ""
   },
   "output/folder-uploads/firefox-390.png": {
-    "mtime": 1795531901.500088,
-    "seen": 1795531941.5389323,
+    "mtime": 1797121635.1814096,
+    "seen": 1797124750.3552284,
     "ast_hash": "d6d8ac12feb367dafad14c94d7d8184e",
     "semantic_hash": ""
   },
   "output/folder-uploads/webkit-1440.png": {
-    "mtime": 1795531898.253211,
-    "seen": 1795531941.538934,
+    "mtime": 1797121635.1824105,
+    "seen": 1797124750.35523,
     "ast_hash": "3cbc204b33a7d2bf09718ce402a1f45d",
     "semantic_hash": ""
   },
   "output/folder-uploads/webkit-390.png": {
-    "mtime": 1795531903.3904552,
-    "seen": 1795531941.5389357,
+    "mtime": 1797121635.1834114,
+    "seen": 1797124750.3552318,
     "ast_hash": "42d3be0584228a6a326fd60f1e1eb7c1",
     "semantic_hash": ""
   },
@@ -3355,15 +3355,15 @@
     "semantic_hash": ""
   },
   "output/folder-uploads/chromium-1440.png": {
-    "mtime": 1797121451.5218768,
-    "seen": 1797121503.2753656,
-    "ast_hash": "54ea244205b4f17b77f95158dd3510cf",
+    "mtime": 1797121635.1780481,
+    "seen": 1797124750.3552196,
+    "ast_hash": "54cb0a89f667c57093e548a59eed7b79",
     "semantic_hash": ""
   },
   "output/folder-uploads/chromium-390.png": {
-    "mtime": 1797121457.614755,
-    "seen": 1797121503.2753673,
-    "ast_hash": "b62aa48b7d8cba51abb97af30ba55914",
+    "mtime": 1797121635.1794076,
+    "seen": 1797124750.3552213,
+    "ast_hash": "f9a116dfdd32cff80ac2fcafc491ff41",
     "semantic_hash": ""
   },
   "output/database-audit/file-manager-read-only.sh": {
@@ -4156,6 +4156,18 @@
     "mtime": 1797121055.4733634,
     "seen": 1797121503.274948,
     "ast_hash": "390bd82780d7704668e6f91bd606dbd5",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20261213010000_bound_file_trash.sql": {
+    "mtime": 1797124580.8657358,
+    "seen": 1797124750.35481,
+    "ast_hash": "a10ef8f0b5abac949523343338d14ae6",
+    "semantic_hash": ""
+  },
+  "tests/large-folder-trash.mjs": {
+    "mtime": 1797124694.0876684,
+    "seen": 1797124750.3548822,
+    "ast_hash": "172a12c83c554846eb61641fd18802ef",
     "semantic_hash": ""
   },
   "package-lock.json": {

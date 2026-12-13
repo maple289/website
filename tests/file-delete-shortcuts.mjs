@@ -19,7 +19,7 @@ const edgeCode=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarge
 await server.listen();
 try{
 for(const width of [1440,390]){
- const db=new PGlite();let handler;const events=[],errors=[];let actor=owner,failPath='',holdRemoval;
+ const db=new PGlite();let handler;const events=[],errors=[];let actor=owner,failPath='',holdRemoval,timeoutTrash=false;
  const sql=(statement,args=[])=>db.query(statement,args).then(r=>r.rows);
  const service=async callback=>db.transaction(async tx=>{await tx.exec('SET LOCAL ROLE service_role');return callback(tx);});
  const rows=async(statement,args=[])=>db.transaction(async tx=>{await tx.exec(`SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='${actor}'`);return (await tx.query(statement,args)).rows;});
@@ -54,6 +54,7 @@ for(const width of [1440,390]){
     return route.fulfill({status:response.status,body:await response.text(),headers:Object.fromEntries(response.headers)});
    }
    if(rpc==='trash_user_file'){
+    if(timeoutTrash){timeoutTrash=false;return route.fulfill({status:500,json:{code:'57014',message:'canceling statement due to statement timeout'}});}
     const [{timestamp}]=await rows('SELECT public.trash_user_file($1,$2) AS timestamp',[body.p_path,body.p_folder]);
     events.push({kind:'trash',paths:[body.p_path],timestamp});
     return route.fulfill({json:timestamp});
@@ -110,7 +111,15 @@ for(const width of [1440,390]){
  await dialog.getByRole('button',{name:'Delete forever',exact:true}).click();await finished();
  assert.equal(await exists('bulk-b.txt'),false);assert.equal(events.filter(e=>e.kind==='permanent'&&e.path.endsWith('bulk-a.txt')).length,firstCalls);
  assert.ok(events.filter(e=>e.kind==='permanent'&&e.path.endsWith('bulk-b.txt')).every(e=>e.trashed_at===failedTimestamp));
- await select('Folder');await page.keyboard.press('Shift+Delete');assert.match(await dialog.innerText(),/All of their contents/);await dialog.getByRole('button',{name:'Delete forever',exact:true}).click();await finished();assert.equal(await exists('Folder/child.txt'),false);
+ await select('Folder');await page.keyboard.press('Shift+Delete');assert.match(await dialog.innerText(),/All of their contents/);
+ timeoutTrash=true;
+ await dialog.getByRole('button',{name:'Delete forever',exact:true}).click();
+ await dialog.getByRole('alert').waitFor();
+ assert.match(await dialog.innerText(),/Moving "Folder" to Trash timed out.*Permanent cleanup did not start/);
+ assert.doesNotMatch(await dialog.innerText(),/Some folder contents may already have changed/);
+ assert.equal(events.filter(e=>e.kind==='permanent'&&e.path===owner+'/Folder').length,0);
+ assert.equal(await exists('Folder/child.txt'),true);
+ await dialog.getByRole('button',{name:'Delete forever',exact:true}).click();await finished();assert.equal(await exists('Folder/child.txt'),false);
  await select('ordinary.txt');await page.keyboard.press('Delete');await dialog.getByRole('button',{name:'Move to Trash',exact:true}).click();await finished();assert.equal(await exists('ordinary.txt'),true);assert.ok((await sql('SELECT trashed_at FROM user_file_metadata WHERE object_path=$1',[owner+'/ordinary.txt']))[0].trashed_at);
  await select('pending.txt');let release;holdRemoval=new Promise(r=>{release=r;});await page.keyboard.press('Shift+Delete');await dialog.getByRole('button',{name:'Delete forever',exact:true}).dblclick();await dialog.getByRole('button',{name:'Deleting…',exact:true}).waitFor();assert.equal(await dialog.getByRole('button',{name:'Cancel',exact:true}).isDisabled(),true);release();await finished();assert.equal(events.filter(e=>e.kind==='permanent'&&e.path.endsWith('pending.txt')).length,1);
  actor=other;await page.getByRole('button',{name:'Switch user',exact:true}).click();await page.getByText('This folder is empty',{exact:true}).waitFor();const before=events.length;await page.keyboard.press('Shift+Delete');assert.equal(events.length,before);assert.equal(await dialog.count(),0);

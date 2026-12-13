@@ -638,6 +638,11 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
           setSelected(items.filter((item) => !completed.has(item.path)).map((item) => item.path));
           const reason = cause && typeof cause === 'object' && 'message' in cause ? String(cause.message) : 'Please try again.';
           const target = current?.name ?? 'this item';
+          if (current && !current.trashedAt && !prepared.has(current.path)
+            && cause && typeof cause === 'object' && 'code' in cause && cause.code === '57014') {
+            const progress = completed.size ? `${completed.size} selected item(s) completed. ` : '';
+            throw new Error(`${progress}Moving "${target}" to Trash timed out. The database rolled back this move. ${forcePermanent ? 'Permanent cleanup did not start for this item. ' : ''}Retry to finish the remaining items.`);
+          }
           const failure = permanent ? `Unable to finish deleting "${target}".` : `Could not confirm that "${target}" moved to Trash.`;
           throw new Error(`${failure} ${completed.size ? `${completed.size} selected item(s) completed. ` : ''}${permanent && folders ? 'Some folder contents may already have changed. ' : ''}${forcePermanent ? 'Items prepared for permanent deletion remain in Trash until cleanup completes. ' : ''}${reason} Retry to finish the remaining items.`);
         } finally { setBusy(false); }

@@ -49,6 +49,7 @@ export async function setupFileStorageFixture(db, size=12) {
  await apply('20261118010000_unicode_file_names.sql');
  await apply('20261210010000_atomic_file_trash.sql');
  await apply('20261213000000_file_marker_listing.sql');
+ await apply('20261213010000_bound_file_trash.sql');
  await db.exec(`GRANT SELECT,INSERT,UPDATE,DELETE ON storage.objects TO anon,authenticated,service_role;
    ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
    CREATE POLICY fixture_legacy_owner ON storage.objects FOR ALL TO authenticated
