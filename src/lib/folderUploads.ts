@@ -51,11 +51,13 @@ export function selectFiles(files: FileList | File[], folder = false): UploadSel
   return { items: planUploads(items), notice: folder ? folderPickerNotice : undefined };
 }
 
-export async function selectDirectory(handle: DirectoryHandle): Promise<UploadSelection> {
+export async function selectDirectory(handle: DirectoryHandle, signal?: AbortSignal): Promise<UploadSelection> {
   const items: UploadSource[] = [];
   async function visit(directory: DirectoryHandle, path: string): Promise<void> {
+    signal?.throwIfAborted();
     validateUploadPath(path); items.push({ path });
     for await (const child of directory.values()) {
+      signal?.throwIfAborted();
       if (child.kind === 'directory') await visit(child, `${path}/${child.name}`);
       else items.push({ path: `${path}/${child.name}`, file: await child.getFile() });
     }
@@ -66,18 +68,20 @@ export async function selectDirectory(handle: DirectoryHandle): Promise<UploadSe
 
 // Capture entries while the drop event's data store is readable, BEFORE awaiting.
 // Directory readers return batches (often 100 entries); read until the empty batch.
-export async function selectDrop(data: DataTransfer): Promise<UploadSelection> {
+export async function selectDrop(data: DataTransfer, signal?: AbortSignal): Promise<UploadSelection> {
   const dropped = Array.from(data.items).filter(item => item.kind === 'file').map(item => ({
     entry: item.webkitGetAsEntry?.() as Entry | null, file: item.getAsFile(), type: item.type,
   }));
   if (!dropped.length) throw new Error('Directory information is unavailable. Use Add files or Add Folder.');
   const items: UploadSource[] = [];
   async function visit(entry: Entry, parent = ''): Promise<void> {
+    signal?.throwIfAborted();
     const path = parent + entry.name; validateUploadPath(path);
     if (entry.isDirectory) {
       items.push({ path });
       const reader = entry.createReader();
       for (;;) {
+        signal?.throwIfAborted();
         const children = await new Promise<Entry[]>((ok, fail) => reader.readEntries(ok, fail));
         if (!children.length) break;
         for (const child of children) await visit(child, path + '/');
@@ -93,13 +97,15 @@ export async function selectDrop(data: DataTransfer): Promise<UploadSelection> {
   return { items: planUploads(items) };
 }
 
-export async function runUploadPlan(items: UploadSource[], perform: (item: UploadSource, index: number) => Promise<void>, failed: (index: number, error: Error) => void) {
+export async function runUploadPlan(items: UploadSource[], perform: (item: UploadSource, index: number) => Promise<void>, failed: (index: number, error: Error) => void, signal?: AbortSignal) {
   const blocked = new Set<string>();
   for (const [index, item] of items.entries()) {
+    signal?.throwIfAborted();
     try {
       if ([...blocked].some(path => item.path.startsWith(path + '/'))) throw new Error('Parent folder failed. Its contents were not uploaded.');
       await perform(item, index);
     } catch (cause) {
+      signal?.throwIfAborted();
       if (!item.file) blocked.add(item.path);
       failed(index, cause instanceof Error ? cause : new Error('Upload failed. Check the destination before retrying.'));
     }

@@ -6,8 +6,9 @@ import { uploadFailureMessage } from '@/lib/uploadErrors';
 type Options = { file: File; user: { id: string; email?: string }; fileName: string; visibility: 'private' | 'public'; groupId?: string; onProgress: (value: number) => void; previewImage?: string | null; onPhase?: (phase: 'Validating' | 'Uploading' | 'Processing') => void };
 type StagingBucket = 'media-staging' | 'staging';
 
-export async function uploadObject(bucket: string, path: string, file: Blob, mimeType: string, onProgress: (value: number) => void): Promise<{ error: { message: string } | null }> {
+export async function uploadObject(bucket: string, path: string, file: Blob, mimeType: string, onProgress: (value: number) => void, signal?: AbortSignal): Promise<{ error: { message: string } | null }> {
   const { data: { session } } = await supabase.auth.getSession();
+  signal?.throwIfAborted();
   if (!session) return { error: { message: 'Please sign in again to upload.' } };
   return new Promise((resolve) => {
     const request = new XMLHttpRequest();
@@ -29,7 +30,11 @@ export async function uploadObject(bucket: string, path: string, file: Blob, mim
     request.timeout = 300000;
     request.ontimeout = () => resolve({ error: { message: uploadFailureMessage(0, true) } });
     request.onabort = () => resolve({ error: { message: 'Upload was cancelled before completion.' } });
-    request.send(file);
+    const abort = () => request.abort();
+    signal?.addEventListener('abort', abort, { once: true });
+    request.onloadend = () => signal?.removeEventListener('abort', abort);
+    try { request.send(file); }
+    catch (err) { signal?.removeEventListener('abort', abort); throw err; }
   });
 }
 

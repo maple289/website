@@ -104,6 +104,30 @@ When IIS exposes the frontend below a path such as `/video/`, set
 the path because Supabase APIs remain under `/auth/v1`, `/rest/v1`, and the
 other root API routes.
 
+The production Deploy job sets `VITE_SUPABASE_URL` and `SUPABASE_PUBLIC_URL`
+to `https://myhostage.ca`, `API_EXTERNAL_URL` to `https://myhostage.ca/auth/v1`,
+`SITE_URL` to `https://myhostage.ca/video/` and `VITE_BASE_PATH` to `/video/`.
+These job variables take precedence over Compose env files. Use the same
+values for manual production builds and restarts. The browser session key
+depends on the API hostname, so users may need to sign in again.
+
+### Interrupted File Manager uploads
+
+Cancel upload stops the queue and active transfer. Already submitted folder
+creation may finish. No saved object is removed. Retry unfinished uses the
+current selection. After closing the tab, open the original parent directory,
+choose Upload, then Continue folder upload and reselect the same source folder.
+Missing files restart from the beginning. Matching paths and sizes are skipped
+without a content comparison. Conflicting sizes or types require review.
+Normal Add Folder still refuses existing roots. Temporary upload receipts
+remain subject to the storage service's expiration policy.
+
+Migration `20261213000000_file_marker_listing.sql` replaces the internal
+catalog view in a transaction. It leaves storage, records and timeouts intact.
+Verify My Files, Recent and nested folder navigation. To revert the view,
+apply only the earlier `CREATE OR REPLACE VIEW streamly_internal.current_file_objects`
+statement from `20261118010000_unicode_file_names.sql` in a new migration.
+
 Temporary share URLs use the same frontend base: `/video/share/<token>` on IIS
 or `/share/<token>` for root hosting. The frontend must serve its SPA fallback
 at that path. Both link generation and the isolated visitor route use this base;

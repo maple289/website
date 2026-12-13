@@ -49,4 +49,12 @@ assert.equal(failures.length, 2);
 const interrupted = [];
 await runUploadPlan([{ path: 'first', file: file('first') }, { path: 'last', file: file('last') }], async item => { if (item.path === 'first') throw new Error('Network interrupted'); interrupted.push(item.path); }, () => {});
 assert.deepEqual(interrupted, ['last']);
+const stop = new AbortController(), visited = [];
+await assert.rejects(runUploadPlan(items, async item => {
+  visited.push(item.path);
+  stop.abort();
+}, () => assert.fail('A cancellation must not count as a failure'), stop.signal), { name: 'AbortError' });
+assert.equal(visited.length, 1);
+await assert.rejects(selectDirectory(handle('Cancelled'), stop.signal), { name: 'AbortError' });
+await assert.rejects(selectDrop(drop([tree]), stop.signal), { name: 'AbortError' });
 console.log('PASS folder discovery, mixed selections, batched traversal, empty directories, names, paths, permissions/quota failure propagation and interruption isolation');

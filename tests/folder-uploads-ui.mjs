@@ -24,11 +24,16 @@ try {
   await context.addInitScript(() => { Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, writable: true, value: undefined }); });
   const page = await context.newPage(), entries = new Map(), errors = [], payloads = new Map(), resumable = new Map();
   let rejectName = '';
+  let hold = '', held = false, timeout = false;
+  const writes = [];
   const uploadServer = createServer(async (request, response) => {
    response.setHeader('Access-Control-Allow-Origin', '*'); response.setHeader('Access-Control-Allow-Headers', '*');
    response.setHeader('Access-Control-Allow-Methods', '*'); response.setHeader('Access-Control-Expose-Headers', 'Location,Upload-Offset,Tus-Resumable');
    if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
-   const chunks = []; for await (const chunk of request) chunks.push(chunk);
+   assert.notEqual(request.method, 'DELETE', 'Cancellation never deletes an object');
+   const chunks = [];
+   try { for await (const chunk of request) chunks.push(chunk); }
+   catch (error) { if (error.code === 'ECONNRESET') return; throw error; }
    if (request.url.includes('/upload/resumable')) {
     response.setHeader('Tus-Resumable', '1.0.0');
     let id = request.url.split('/').at(-1), item;
@@ -39,6 +44,8 @@ try {
      resumable.set(id, item);
      response.setHeader('Location', 'http://127.0.0.1:' + uploadServer.address().port + '/storage/v1/upload/resumable/' + id);
     } else item = resumable.get(id);
+    writes.push(item.path);
+    if (hold && item.path.endsWith(hold) && request.method === 'PATCH') { held = true; return; }
     item.chunks.push(...chunks);
     const payload = Buffer.concat(item.chunks); response.setHeader('Upload-Offset', String(payload.length));
     if (payload.length === item.size) { entries.set(item.path, { folder: false, size: payload.length }); payloads.set(item.path, payload); }
@@ -46,6 +53,8 @@ try {
    }
    const physical = decodeURIComponent(request.url.split('/users/')[1]);
    const p = physical.replace('/files/', '/');
+   writes.push(p);
+   if (hold && p.endsWith(hold)) { held = true; return; }
    assert.equal(request.headers['x-upsert'], 'false');
    if (p.endsWith('/' + rejectName) || entries.has(p)) { response.writeHead(413); response.end('{}'); return; }
    const payload = Buffer.concat(chunks); payloads.set(p, payload); entries.set(p, { folder: false, size: payload.length });
@@ -74,6 +83,7 @@ try {
    }
    if (url.pathname.endsWith('/rpc/resolve_user_file_location')) return route.fulfill({ json: { bucket: 'users', path: body().p_path.replace(owner + '/', owner + '/files/'), id: null } });
    if (url.pathname.endsWith('/rpc/file_manager_objects')) {
+    if (timeout) return route.fulfill({ status: 500, json: { code: '57014', message: 'canceling statement due to statement timeout' } });
     const prefix = body().p_folder + '/';
     const children = [...entries].filter(([p]) => p.startsWith(prefix) && !p.slice(prefix.length).includes('/')).map(([p, item]) => ({ name: p.slice(prefix.length), id: item.folder ? null : p, metadata: { size: item.size }, updated_at: now }));
     return route.fulfill({ json: children.slice(body().p_offset ?? 0, (body().p_offset ?? 0) + (body().p_limit ?? 100)) });
@@ -83,6 +93,13 @@ try {
    return route.fulfill({ json: [] });
   });
   await page.goto(base + '/tests/file-integrity.html');
+  await page.getByText('This folder is empty', { exact: true }).waitFor();
+  timeout = true;
+  await page.reload();
+  await page.getByText(/Loading files timed out/).waitFor();
+  assert.equal(await page.getByText('This folder is empty').count(), 0);
+  timeout = false;
+  await page.getByRole('button', {name:'Retry loading files'}).click();
   await page.getByText('This folder is empty', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Upload', exact: true }).click();
   const chooserPending = page.waitForEvent('filechooser');
@@ -132,6 +149,19 @@ try {
   await dialog.locator('button:not(:disabled)').filter({ hasText: /^Done$/ }).waitFor();
   assert.equal(entries.size, before);
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  // Explicit recovery after a reload. Re-select the source, never replace a stored file.
+  await page.reload();
+  await page.getByText('Folder with spaces', { exact: true }).waitFor();
+  await writeFile(path.join(picked, 'missing-' + width), 'restored');
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  const continuation = page.waitForEvent('filechooser');
+  await dialog.getByRole('button', { name: 'Continue folder upload' }).click();
+  const previousWrites = writes.length;
+  await (await continuation).setFiles(picked);
+  await dialog.getByText(/Finished without replacing/).waitFor();
+  assert.deepEqual(writes.slice(previousWrites), [destination + 'missing-' + width]);
+  await rm(path.join(picked, 'missing-' + width));
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   rejectName = 'denied';
   await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles([{ name: 'denied', mimeType: 'text/plain', buffer: Buffer.from('failed') }, { name: 'ambiguous', mimeType: 'text/plain', buffer: Buffer.from('committed before response lost') }, { name: 'okay', mimeType: 'text/plain', buffer: Buffer.from('success') }]);
   await dialog.locator('button:not(:disabled)').filter({ hasText: /^Done$/ }).waitFor();
@@ -153,8 +183,26 @@ try {
   await dialog.getByText('large.bin', { exact: true }).waitFor();
   await dialog.locator('button:not(:disabled)').filter({ hasText: /^Done$/ }).waitFor();
   assert.equal(createHash('sha256').update(payloads.get(owner + '/Native folder/large.bin')).digest('hex'), createHash('sha256').update(large).digest('hex'));
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  for (const kind of ['small', 'large']) {
+   held = false; hold = 'hold-' + kind;
+   const files = ['saved-', 'hold-', 'later-'].map(prefix => ({ name: prefix + kind, mimeType: 'application/octet-stream', buffer: prefix === 'hold-' && kind === 'large' ? large : Buffer.from('kept') }));
+   await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles(files);
+   for (let i=0; !held && i<200; i++) await new Promise(resolve => setTimeout(resolve, 25));
+   assert.ok(held, 'Active upload reached fixture');
+   await dialog.getByRole('button', {name:'Cancel upload'}).click();
+   await dialog.getByText(/2 cancelled/).waitFor({ timeout: 5000 });
+   assert.ok(!(await dialog.innerText()).includes('Upload complete'));
+   assert.ok(!writes.some(p => p.endsWith('later-' + kind)));
+   hold = '';
+   await dialog.getByRole('button', {name:'Retry unfinished'}).click();
+   await dialog.getByText(/Upload complete/).waitFor();
+   assert.equal(writes.filter(p => p.endsWith('saved-' + kind)).length, 1);
+   for (const f of files) assert.ok(payloads.get(owner + '/Native folder/' + f.name).equals(f.buffer));
+   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  }
   assert.deepEqual(errors, []);
-  console.log(`PASS ${engine} ${width}px: folder selector, native handles, mixed recursive drop, empty folders, names, nested destination, refresh, small/7MiB TUS checksums, duplicates, quota error isolation, modal safety`);
+  console.log(`PASS ${engine} ${width}px: folder discovery, listing timeout recovery, mixed drop, empty folders, refresh, duplicates, quota errors, XHR and TUS cancellation, retry checksums and folder continuation`);
   await context.close();
   await new Promise(resolve => uploadServer.close(resolve));
  }

@@ -44,5 +44,30 @@ try {
  await actor(owner);
  await assert.rejects(sql('INSERT INTO user_file_metadata(owner_id,object_path) VALUES($1,$2)', [owner, root + '/orphan']), /does not exist/);
  assert.equal((await sql('SELECT count(*)::int n FROM user_file_metadata'))[0].n, 9);
+ // Reproduce the production ratio without timing fixture construction or
+ // dealing with thousands of individual authenticated insert round trips.
+ await db.exec('RESET ROLE');
+ await sql("SELECT create_user_file_folder($1)", [owner + '/音 [live]']);
+ await sql("SELECT create_user_file_folder($1||'/D'||i) FROM generate_series(1,1394) i", [owner]);
+ await sql(`INSERT INTO storage.objects(bucket_id,name)
+   SELECT 'users',streamly_internal.file_storage_key($1||'/D'||i||'/[track].bin') FROM generate_series(1,365) i`, [owner]);
+ // Include both legacy physical folder marker spellings and hex-encoded markers.
+ await db.exec('ALTER TABLE storage.objects DISABLE TRIGGER USER');
+ const markers = ['/D1/.folder', '/D2/.keep', '/音 [live]/.folder', '/音 [live]/.keep'];
+ for (const path of [...markers, '/D1/2e6b656570', '/Missing/.folder']) {
+   await sql("INSERT INTO storage.objects(bucket_id,name) VALUES('users',streamly_internal.file_storage_key($1))", [owner + path]);
+ }
+ await db.exec('ALTER TABLE storage.objects ENABLE TRIGGER USER; ANALYZE storage.objects; ANALYZE user_file_metadata');
+ assert.deepEqual((await sql("SELECT name FROM streamly_internal.current_file_objects WHERE name LIKE '%/.folder' OR name LIKE '%/.keep'")).map(r => r.name).sort(), markers.map(p => owner+p).sort());
+ await actor(owner);
+ const start = performance.now();
+ const listing = await sql('SELECT name,id FROM file_manager_objects($1,1000)', [owner]);
+ const next = await sql('SELECT name,id FROM file_manager_objects($1,1000,1000)', [owner]);
+ const elapsed = Math.round(performance.now() - start);
+ assert.equal(listing.length, 1000);
+ assert.equal(new Set([...listing,...next].map(r => r.name)).size, 1396);
+ assert.ok([...listing,...next].every(r => r.id === null));
+ assert.ok(elapsed < 8000, 'Large listing exceeded the authenticated timeout');
+ console.log('PASS large paginated listing and marker compatibility in', elapsed, 'ms');
  console.log('PASS folder hierarchy, empty directories, file sizes, physical key/catalog identities, Unicode, collision guards, orphan rejection and cross-owner RLS in actual SQL');
 } finally { await db.close(); }

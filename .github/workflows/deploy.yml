@@ -31,6 +31,13 @@ jobs:
       STREAMLY_DEPLOY_LOCK: /srv/streamly/deploy.lock
       STREAMLY_DEPLOY_STATE: /srv/streamly/last-deployed-sha
       STREAMLY_HEALTH_URL: http://127.0.0.1/healthz
+      # Public production URLs override old hostnames in the server env files.
+      # IIS serves the app under /video/ and proxies Supabase at the root.
+      VITE_SUPABASE_URL: https://myhostage.ca
+      VITE_BASE_PATH: /video/
+      SUPABASE_PUBLIC_URL: https://myhostage.ca
+      API_EXTERNAL_URL: https://myhostage.ca/auth/v1
+      SITE_URL: https://myhostage.ca/video/
       DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
       - name: Check out validated commit
