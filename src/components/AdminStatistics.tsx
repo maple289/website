@@ -1,3 +1,5 @@
+import { useFileStatisticsRefresh } from '@/lib/fileWork';
+import { friendlyError } from '@/lib/operationErrors';
 import { useEffect, useMemo, useState } from 'react';
 import { Activity, ArrowLeft, BarChart3, ChevronLeft, ChevronRight, FileText, HardDrive, Image, LayoutDashboard, LoaderCircle, RefreshCw, Search, Users, Video } from 'lucide-react';
 import { fetchAnalytics, resetAllStatistics, formatBytes, type AnalyticsFilters, type AnalyticsPage, type AnalyticsSection, type ContentType, type Dashboard, type Metric, type StorageSnapshot } from '@/lib/analytics';
@@ -35,7 +37,7 @@ function useStatistics<T>(section: AnalyticsSection | 'user' | 'owners', filters
     void fetchAnalytics<T>(section, JSON.parse(key), controller.signal).then(data => {
       if (!controller.signal.aborted) setResult({ key: requestKey, data, error: '', loading: false });
     }, failure => {
-      if (!controller.signal.aborted) setResult({ key: requestKey, data: null, error: failure.message, loading: false });
+      if (!controller.signal.aborted) setResult({ key: requestKey, data: null, error: friendlyError(failure), loading: false });
     });
     return () => controller.abort();
   }, [section, key, requestKey, enabled]);
@@ -49,6 +51,7 @@ export function AdminStatistics() {
   const [baseline, setBaseline] = useState(''), [notice, setNotice] = useState(''), [resetting, setResetting] = useState(false);
   const [section, setSection] = useState<AnalyticsSection>('overview'), [userId, setUserId] = useState<string>();
   const [range, setRange] = useState('30'), [from, setFrom] = useState(''), [to, setTo] = useState(''), [refresh, setRefresh] = useState(0);
+  useFileStatisticsRefresh(setRefresh, true);
   const [search, setSearch] = useState(''), [sort, setSort] = useState(''), [direction, setDirection] = useState<'asc' | 'desc'>('desc'), [page, setPage] = useState(0);
   const [owner, setOwner] = useState(''), [visibility, setVisibility] = useState(''), [fileType, setFileType] = useState(''), [topType, setTopType] = useState<ContentType>('video'), [storageOrder, setStorageOrder] = useState<'asc' | 'desc'>('desc');
   const [filterDates, setFilterDates] = useState(false);

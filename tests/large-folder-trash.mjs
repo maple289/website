@@ -1,4 +1,5 @@
 // Isolated PostgreSQL, synthetic data only. Never connects to Storage or a remote DB.
+import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
@@ -11,6 +12,8 @@ const actor = id => db.exec(`RESET ROLE; SET ROLE authenticated; SET request.jwt
 const trash = async () => (await query('SELECT trash_user_file($1,true)::text stamp', [path]))[0].stamp;
 try {
   await setupFileStorageFixture(db);
+  await db.exec('CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql AS \'SELECT false\'');
+  await db.exec(await readFile('supabase/migrations/20261214010000_file_work.sql','utf8'));
   await query('INSERT INTO auth.users VALUES($1),($2)', [owner, other]);
   await query("INSERT INTO profiles VALUES($1,'test@example.invalid')", [owner]);
   await db.exec('UPDATE streamly_internal.library_storage_control SET layout_version=2');

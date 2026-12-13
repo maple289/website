@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { useAlbumRemoval } from '@/hooks/useAlbumRemoval';
 import { MediaShareModal } from './MediaShareModal';
 import { TaskModal } from './TaskModal';
@@ -71,7 +72,7 @@ export function BulkMediaActions({
     try {
       await downloadMedia(rows, controller.signal, setProgress);
     } catch (e) {
-      if (!controller.signal.aborted && (e as Error).name !== 'AbortError') setError((e as Error).message);
+      if (!controller.signal.aborted && (e as Error).name !== 'AbortError') setError(friendlyError(e));
     } finally {
       download.current = undefined;
       setProgress('');
@@ -147,7 +148,7 @@ export function BulkMediaActions({
                 continue;
               }
               errors.push(
-                row.item.file_name + ' — ' + (error instanceof Error ? error.message : 'Deletion failed'),
+                row.item.file_name + ' — ' + (friendlyError(error, 'Deletion failed')),
               );
             }
           }
@@ -216,7 +217,7 @@ export function BulkMediaActions({
             onClick={() =>
               void manageAlbum('cover', { ...albumRef(album), items: mediaRefs(rows) })
                 .then(saved)
-                .catch((e) => setError(e.message))
+                .catch((e) => setError(friendlyError(e)))
             }
           >
             Set as cover

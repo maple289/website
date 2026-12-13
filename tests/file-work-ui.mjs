@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+const url=process.env.TEST_BASE_URL;
+assert.match(url,/^http:\/\/127\.0\.0\.1:\d+$/);
+const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'msedge'});
+try {
+ for(const width of [1440,390]){
+  const page=await browser.newPage({viewport:{width,height:850}});
+  page.setDefaultTimeout(30000);
+  page.setDefaultNavigationTimeout(60000);
+  await page.route('https://fonts.googleapis.com/**',route=>route.abort());
+  const calls=[],errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  const status={recoverable:[1],online:true,service:{scheduled:true,notify:true,grace_days:7,interval_days:1,scan_hour:3,zone:'UTC',cleanup_enabled:true},
+    scans:[{id:'scan',at:new Date().toISOString(),seconds:15,totals:{verified:5,scanned:7,review:1,eligible:1,estimate:42,temporary:0,logical:8,catalog:8,physical:50,protected:1,extraProtected:0}}],copies:0,moves:0,deletions:0,recovered:0};
+  await page.route('https://upload-test.supabase.co/**',route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path.endsWith('is_admin'))return route.fulfill({json:true});
+    if(path.endsWith('cleanup_verified_receipts')){calls.push('cleanup');return route.fulfill({json:'job'});}
+    if(path.endsWith('integrity_console')){
+      const {p_action:action}=route.request().postDataJSON();calls.push(action);
+      return route.fulfill({json:action==='status'?status:action==='report'?[{id:'candidate',location:'users/test',bytes:42,category:'orphan',eligible:true}]:1});
+    }
+    return route.fulfill({json:[]});
+  });
+  const button=name=>page.getByRole('button',{name,exact:true});
+  await page.goto(url+'/tests/video-bitrate-settings.html');
+  if(width<1024)await button('Open admin navigation').click();
+  await button('Storage Integrity').click();
+  await button('Scan Storage').click();
+  await page.getByText('Read-only scan queued.').waitFor();
+  await button('Review Results').click();
+  await page.getByText(/Verified candidate/).waitFor();
+  await button('Recover Incomplete Operations').click();
+  const dialog=page.getByRole('alertdialog');
+  await dialog.waitFor();await page.keyboard.press('Escape');await page.mouse.click(2,2);
+  assert.equal(calls.includes('recover'),false);
+  await dialog.getByText('Recover',{exact:true}).click();
+  await page.getByText('1 operation queued.').waitFor();
+  await page.getByLabel('Select all verified candidates').check();
+  await button('Clean Verified Files').click();
+  await dialog.waitFor();
+  assert.ok((await dialog.innerText()).includes('42 B'));
+  await dialog.getByText('Cancel',{exact:true}).click();
+  assert.ok(!calls.includes('cleanup'));
+  await button('Clean Verified Files').click();
+  await dialog.getByText('Clean verified receipts',{exact:true}).click();
+  await page.getByText(/Cleanup submitted/).waitFor();
+  assert.equal(calls.filter(a=>a==='cleanup').length,1);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.deepEqual(errors,[]);
+  console.log('PASS admin integrity dashboard, scan, report and confirmation at '+width);
+  await page.close();
+
+  // Lose the acceptance response, then actually close the tab. The simulated
+  // server owns the receipt across pages and must see only one submission.
+  const context=await browser.newContext({viewport:{width,height:850}});
+  let work,submissions=0;
+  const now=new Date().toISOString();
+  await context.route('https://upload-test.supabase.co/**',async route=>{
+    const request=route.request(),path=new URL(request.url()).pathname;
+    if(path.endsWith('submit_file_removal')){
+      const args=request.postDataJSON();assert.equal(args.p_permanent,true);
+      submissions++; work={id:args.p_id,source:'temporary.txt',kind:'delete',created:now,total:1,done:0,bytes:12,state:'queued',retries:0};
+      return route.abort();
+    }
+    if(path.endsWith('file_work_history'))return route.fulfill({json:work?[work]:[]});
+    if(path.endsWith('file_manager_objects'))return route.fulfill({json:work?[]:[{id:'a',name:'temporary.txt',updated_at:now,created_at:now,metadata:{size:12}}]});
+    if(path.endsWith('file_manager_storage_bytes'))return route.fulfill({json:work?0:12});
+    return route.fulfill({json:[]});
+  });
+  const filePage=await context.newPage();
+  filePage.setDefaultTimeout(30000);
+  await context.route('https://fonts.googleapis.com/**',route=>route.abort());
+  await filePage.goto(url+'/tests/file-integrity.html');
+  await filePage.locator('.fm-card').getByRole('button',{name:'Select',exact:true}).click();
+  await filePage.keyboard.press('Shift+Delete');
+  await filePage.getByRole('alertdialog').getByText('Delete forever',{exact:true}).click();
+  await filePage.getByText('delete · queued',{exact:true}).waitFor();
+  await filePage.close();
+  Object.assign(work,{state:'completed',done:1,finished:now});
+  const returned=await context.newPage();
+  await returned.goto(url+'/tests/file-integrity.html');
+  await returned.getByRole('button',{name:'Operations',exact:true}).click();
+  await returned.getByText('delete · completed',{exact:true}).waitFor({timeout:7000});
+  assert.equal(submissions,1);
+  await context.close();
+  console.log('PASS lost submission response, tab close and completed history at '+width);
+ }
+}finally{await browser.close();}

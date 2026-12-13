@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { useRef, useState } from 'react';
 import type { Media } from './useMediaSelection';
 import { albumRef, manageAlbum, mediaRefs, type Album } from '@/lib/mediaAlbums';
@@ -42,7 +43,7 @@ export function useAlbumAddition(rows: Media[], destinations: Album[], saved: ()
         tone: 'primary',
         onConfirm: save,
       });
-    } else void save().catch((e) => setError(e.message));
+    } else void save().catch((e) => setError(friendlyError(e)));
   }
   return { busy, error, submit };
 }

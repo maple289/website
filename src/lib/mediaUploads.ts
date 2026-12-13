@@ -1,3 +1,4 @@
+import { approvedSession } from './uploadQueue';
 import * as tus from 'tus-js-client';
 import { supabase } from '@/lib/supabase';
 import { dataUrlToBlob } from '@/lib/imageStorage';
@@ -152,10 +153,16 @@ async function uploadLargeFile(
     const upload = new tus.Upload(file, {
       endpoint: storageEndpoint,
       retryDelays: [0, 3000, 5000, 10000, 20000],
-      headers: {
-        authorization: `Bearer ${session.access_token}`,
-        apikey: anonKey,
-        'x-upsert': 'false',
+      storeFingerprintForResuming: false,
+      onBeforeRequest: async req => {
+        if (req.getURL() !== storageEndpoint && !approvedSession(req.getURL(), storageEndpoint, parsedSupabaseUrl.origin)) {
+          throw new Error('Upload address changed.');
+        }
+        const {data:{session: fresh}} = await supabase.auth.getSession();
+        if (!fresh || fresh.user.id !== session.user.id) throw new Error('Sign in again to continue.');
+        req.setHeader('authorization', 'Bearer '+fresh.access_token);
+        req.setHeader('apikey', anonKey);
+        req.setHeader('x-upsert', 'false');
       },
       uploadDataDuringCreation: true,
       removeFingerprintOnSuccess: true,

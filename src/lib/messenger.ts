@@ -1,3 +1,4 @@
+import { friendlyError } from './operationErrors';
 import { supabase, supabaseAnonKey } from '@/lib/supabase';
 import { authenticatedFetch, authenticatedRequest } from '@/lib/authSession';
 import type { FileEntry } from '@/lib/fileTree';
@@ -90,6 +91,6 @@ export async function uploadChatAttachment(conversation: string, file: File, sig
     throw error;
   }
 }
-export const chatError = (error: unknown) => error instanceof Error ? error.message : 'The request could not be completed. Please try again.';
+export const chatError = (error: unknown) => friendlyError(error, 'The request could not be completed. Please try again.');
 export const chatSize = (bytes: number) => bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`;
 export const openConversation = (id?: string) => { window.location.hash = id ? `#/messages?conversation=${encodeURIComponent(id)}` : '#/messages'; };

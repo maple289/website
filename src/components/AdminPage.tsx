@@ -1,3 +1,6 @@
+import { friendlyError } from '@/lib/operationErrors';
+import { StorageIntegrity } from './StorageIntegrity';
+import { serverFileWork } from '@/lib/fileWork';
 import { TaskModal } from './TaskModal';
 import { useGuardedClose } from '@/hooks/useGuardedClose';
 import { useDeleteConfirmation } from '@/lib/deleteConfirmation';
@@ -23,7 +26,7 @@ const AdminStatistics = lazy(() => import('./AdminStatistics').then(module => ({
 const adminFnUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/admin-users`;
 const approveFnUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/approve-registration`;
 
-type Tab = 'users' | 'storage' | 'statistics' | 'settings' | 'system';
+type Tab = 'integrity' | 'users' | 'storage' | 'statistics' | 'settings' | 'system';
 
 type Profile = {
   first_name: string | null;
@@ -47,6 +50,20 @@ export function AdminPage() {
   const { isAdmin, checking, refreshAdmin } = useAdmin();
   const { user: currentUser } = useAuth();
   const [tab, setTab] = useState<Tab>('users');
+  const [issues,setIssues]=useState(false);
+  useEffect(()=>{
+    if(!isAdmin || checking || !serverFileWork || !currentUser)return;
+    let active=true;
+    const poll=async()=>{
+      if(document.hidden)return;
+      const {data}=await supabase.rpc('integrity_console',{p_action:'status'});
+      const totals=data?.scans?.[0]?.totals;
+      if(active)setIssues(Boolean(data?.service?.notify && (totals?.review || totals?.eligible || data?.deletions || data?.copies || data?.moves)));
+    };
+    void poll();
+    const timer=setInterval(poll,60000);
+    return ()=>{active=false;clearInterval(timer);};
+  },[isAdmin,checking,currentUser]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [desktopSidebar, setDesktopSidebar] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -126,6 +143,7 @@ export function AdminPage() {
         <p className="fluent-nav-label">Administration</p>
         <nav aria-label="Admin sections" className="space-y-1 text-sm">
           <TabButton active={tab === 'users'} onClick={() => selectTab('users')} icon={<Users size={20} />}>Users</TabButton>
+          {serverFileWork && <TabButton active={tab === 'integrity'} onClick={() => selectTab('integrity')} icon={<ShieldCheck size={20} />}>Storage Integrity{issues && <span title="Review storage findings" aria-hidden="true" className="ml-1 text-amber-600">●</span>}</TabButton>}
           <TabButton active={tab === 'storage'} onClick={() => selectTab('storage')} icon={<FolderTree size={20} />}>Storage</TabButton>
           <TabButton active={tab === 'statistics'} onClick={() => selectTab('statistics')} icon={<BarChart3 size={20} />}>Statistics</TabButton>
           <TabButton active={tab === 'system'} onClick={() => selectTab('system')} icon={<Activity size={20} />}>System Load</TabButton>
@@ -139,8 +157,8 @@ export function AdminPage() {
       </aside>
       <main className="admin-main">
         <div className={`admin-content ${tab === 'statistics' ? 'admin-content-wide' : ''}`}>
-          <p className="admin-location"><ShieldCheck size={14} /><span>Admin Console</span><span aria-hidden="true">/</span><span>{tab === 'users' ? 'Users' : tab === 'storage' ? 'Storage' : tab === 'settings' ? 'Settings' : tab === 'system' ? 'System Load' : 'Statistics'}</span></p>
-          {tab === 'users' ? <UsersTab currentUserId={currentUser?.id ?? null} onRoleChanged={refreshAdmin} /> : tab === 'statistics' ? <ErrorBoundary compact><Suspense fallback={<p role="status" className="admin-loading">Loading Statistics…</p>}><AdminStatistics /></Suspense></ErrorBoundary> : tab === 'system' ? <SystemLoadWidget {...systemLoad} /> : tab === 'settings' ? <VideoProcessingSettings /> : <StorageTab />}
+          <p className="admin-location"><ShieldCheck size={14} /><span>Admin Console</span><span aria-hidden="true">/</span><span>{tab === 'integrity' ? 'Storage Integrity' : tab === 'users' ? 'Users' : tab === 'storage' ? 'Storage' : tab === 'settings' ? 'Settings' : tab === 'system' ? 'System Load' : 'Statistics'}</span></p>
+          {tab === 'integrity' && serverFileWork ? <StorageIntegrity /> : tab === 'users' ? <UsersTab currentUserId={currentUser?.id ?? null} onRoleChanged={refreshAdmin} /> : tab === 'statistics' ? <ErrorBoundary compact><Suspense fallback={<p role="status" className="admin-loading">Loading Statistics…</p>}><AdminStatistics /></Suspense></ErrorBoundary> : tab === 'system' ? <SystemLoadWidget {...systemLoad} /> : tab === 'settings' ? <VideoProcessingSettings /> : <StorageTab />}
         </div>
       </main>
     </div>
@@ -252,7 +270,7 @@ function UsersTab({ currentUserId, onRoleChanged }: { currentUserId: string | nu
         </div>
 
         {error && (
-          <div role="alert" className="admin-notice admin-notice-error">{error}</div>
+          <div role="alert" className="admin-notice admin-notice-error">{error && friendlyError(error)}</div>
         )}
 
         {loading ? (
@@ -500,7 +518,7 @@ function PendingRegistrations({ onResolved, getAuthHeaders }: { onResolved: () =
       {loadError && <p role="alert" className="admin-notice admin-notice-warning">{loadError}</p>}
       {notice && <p role="status" className="admin-notice admin-notice-success">{notice}</p>}
       {error && (
-        <div role="alert" className="admin-notice admin-notice-error">{error}</div>
+        <div role="alert" className="admin-notice admin-notice-error">{error && friendlyError(error)}</div>
       )}
 
       {pending.length === 0 && <p role="status" className="mb-4 text-sm text-[#aaa]">{loading ? 'Loading pending approvals…' : loadError ? 'Pending approvals could not be checked.' : 'No pending approval requests.'}</p>}
@@ -933,7 +951,7 @@ function AddUserModal({ onClose, onCreated, getAuthHeaders }: { onClose: () => v
             </div>
           </fieldset>
 
-          {error && <div role="alert" className="admin-notice admin-notice-error">{error}</div>}
+          {error && <div role="alert" className="admin-notice admin-notice-error">{error && friendlyError(error)}</div>}
 
           <div className="flex gap-3">
             <button type="button" onClick={close} disabled={saving} className="fluent-button fluent-secondary flex-1">Cancel</button>
@@ -1030,7 +1048,7 @@ function EditUserModal({ user, onClose, onSaved, getAuthHeaders }: { user: Profi
           </div>
           <p className="mb-5 text-xs text-(--fluent-muted)">Leave password blank to keep it. Clear a name to remove it.</p>
 
-          {error && <div role="alert" className="admin-notice admin-notice-error">{error}</div>}
+          {error && <div role="alert" className="admin-notice admin-notice-error">{error && friendlyError(error)}</div>}
 
           <div className="flex gap-3">
             <button type="button" onClick={close} disabled={saving} className="fluent-button fluent-secondary flex-1">Cancel</button>

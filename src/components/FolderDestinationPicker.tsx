@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { useEffect, useState } from 'react';
 import { loadFileChildren, type FileEntry } from '@/lib/fileTree';
 export function FolderDestinationPicker({ owner, value, onChange, sources, disabled }: { owner: string; value: string; onChange: (path: string) => void; sources: FileEntry[]; disabled: boolean }) {
@@ -10,7 +11,7 @@ export function FolderDestinationPicker({ owner, value, onChange, sources, disab
   useEffect(() => {
     let active = true;
     setLoading(true); setError('');
-    loadFileChildren(path, owner, offset).then(page => { if (active) { setFolders(current => offset ? [...current, ...page.entries.filter(item => item.isFolder)] : page.entries.filter(item => item.isFolder)); setMore(page.hasMore); } }).catch(cause => { if (active) setError(cause.message); }).finally(() => { if (active) setLoading(false); });
+    loadFileChildren(path, owner, offset).then(page => { if (active) { setFolders(current => offset ? [...current, ...page.entries.filter(item => item.isFolder)] : page.entries.filter(item => item.isFolder)); setMore(page.hasMore); } }).catch(cause => { if (active) setError(friendlyError(cause)); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [path, owner, offset]);
   const go = (next: string) => { setOffset(0); setFolders([]); onChange(next); };

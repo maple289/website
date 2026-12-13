@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createPublicPreviewServer } from '../tests/public-previews-server.mjs';
 const suites = {
+  'file-work-ui': 'upload-test',
   'media-collections': 'upload-test',
   'folder-uploads-ui': 'upload-test',
   'messenger-notifications-ui': 'notification-test',
@@ -47,7 +48,7 @@ for (const name of process.argv.slice(2).length ? process.argv.slice(2) : Object
     ...(name === 'pdf-preview' || name === 'file-previews' ? { optimizeDeps: { include: ['pdfjs-dist/legacy/build/pdf.mjs', 'pdfjs-dist/legacy/web/pdf_viewer.mjs'] } } : {}),
     // Match production's same-origin proxy for the group lifecycle fixture.
     // WebKit otherwise reports navigation-aborted mocked CORS RPCs as page errors.
-    define: { 'import.meta.env.VITE_MEDIA_COLLECTIONS': JSON.stringify(name === 'media-collections' ? 'true' : 'false'), 'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(localApiPort ? `http://127.0.0.1:${localApiPort}` : `https://${suites[name]}.supabase.co`), 'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify('isolated-fixture') },
+    define: { 'import.meta.env.VITE_FILE_OPERATIONS': JSON.stringify(name === 'file-work-ui' ? 'true' : 'false'), 'import.meta.env.VITE_MEDIA_COLLECTIONS': JSON.stringify(name === 'media-collections' ? 'true' : 'false'), 'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(localApiPort ? `http://127.0.0.1:${localApiPort}` : `https://${suites[name]}.supabase.co`), 'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify('isolated-fixture') },
     server: { host: '127.0.0.1', port: localApiPort ?? 0, strictPort: localApiPort !== null,
       ...(name === 'pdf-preview' ? { headers: { 'Content-Security-Policy': pdfConnectPolicy } } : {}) },
   });

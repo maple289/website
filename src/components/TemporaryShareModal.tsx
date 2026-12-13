@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TaskModal } from './TaskModal';
 import { useDeleteConfirmation } from '@/lib/deleteConfirmation';
@@ -14,7 +15,7 @@ export function TemporaryShareModal({ target, onClose }: { target: ShareTarget; 
   const { requestDelete } = useDeleteConfirmation();
   useEffect(() => {
     let active = true;
-    getTemporaryLink(stableTarget).then(result => { if (active) { setLink(result); setLoaded(true); } }).catch(cause => { if (active) setError(cause.message); }).finally(() => { if (active) setBusy(false); });
+    getTemporaryLink(stableTarget).then(result => { if (active) { setLink(result); setLoaded(true); } }).catch(cause => { if (active) setError(friendlyError(cause)); }).finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
   }, [stableTarget]);
   const generate = async () => {
@@ -25,7 +26,7 @@ export function TemporaryShareModal({ target, onClose }: { target: ShareTarget; 
   };
   const create = () => {
     if (link) void requestDelete({ title: 'Replace temporary link', message: `Replace the temporary link for "${target.name}"?`, details: 'The previous link will stop working immediately.', confirmLabel: 'Create new link', onConfirm: generate });
-    else void generate().catch(cause => setError(cause.message));
+    else void generate().catch(cause => setError(friendlyError(cause)));
   };
   const revoke = () => {
     if (!link) return;

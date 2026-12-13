@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -51,7 +52,7 @@ export function DeleteConfirmationProvider({ children }: { children: ReactNode }
     panel.current?.focus();
     try { await operation.onConfirm(operation.choices ? choice : undefined); finish(true); }
     catch (cause) {
-      const message = cause && typeof cause === 'object' && 'message' in cause ? String(cause.message) : '';
+      const message = friendlyError(cause, '');
       setError(message || 'Unable to delete this item. Please try again.');
     } finally { running.current = false; setBusy(false); }
   };

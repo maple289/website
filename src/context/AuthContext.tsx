@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { createContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase, supabaseAnonKey, isSupabaseConfigured } from '@/lib/supabase';
@@ -32,7 +33,7 @@ const readableError = (message: string): string => {
   if (message.includes('User already registered')) return 'An account with this email already exists.';
   if (message.includes('Invalid login credentials')) return 'Email or password is incorrect.';
   if (message.includes('Password should be at least')) return 'Password must be at least 6 characters.';
-  return message;
+  return friendlyError(message);
 };
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -134,7 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setPasswordSetup(null);
         window.location.hash = '';
         return { error: null };
-      } catch (error) { return { error: error instanceof Error ? error.message : 'Could not complete password setup. Please try signing in again.' }; }
+      } catch (error) { return { error: friendlyError(error, 'Could not complete password setup. Please try signing in again.') }; }
     },
     signUp: async (email, password) => {
       if (!isSupabaseConfigured) return { error: 'Authentication is not available right now.' };
@@ -187,7 +188,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           window.location.hash = '';
         }
         return { error: error ? readableError(error.message) : null };
-      } catch (error) { return { error: error instanceof Error ? error.message : 'Could not sign in. Please try again.' }; }
+      } catch (error) { return { error: friendlyError(error, 'Could not sign in. Please try again.') }; }
     },
     signOut: async () => {
       clearSavedPasswordSetup();

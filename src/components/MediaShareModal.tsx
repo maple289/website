@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { useEffect, useRef, useState } from 'react';
 import { TaskModal } from './TaskModal';
 import { MessengerPeople } from './MessengerPeople';
@@ -55,7 +56,7 @@ export function MediaShareModal(props: ({ kind: 'video' | 'photo'; item: Photo |
     if (!initial || pending.current) return;
     const removed = [...initial.users.filter(p => !users.some(u => u.id === p.id)).map(p => p.name), ...initial.groups.filter(g => initial.selected_groups.includes(g.id) && !groups.includes(g.id)).map(g => `group "${g.name}"`), ...(initial.visibility === 'public' && visibility === 'private' ? ['public access'] : [])];
     if (removed.length) void requestDelete({ title: 'Remove shared access', message: `Remove access to "${item.file_name}" for ${removed.join(', ')}?`, details: 'Other grants still apply. The original media stays in your library. Temporary links remain separate. Other sharing changes will also be saved.', confirmLabel: 'Save sharing', onConfirm: save });
-    else void save().catch(cause => setError(cause instanceof Error ? cause.message : 'Could not save sharing.'));
+    else void save().catch(cause => setError(friendlyError(cause, 'Could not save sharing.')));
   };
   return <TaskModal aria-label="Share content" className="chat-modal"><section className="chat-dialog"><header><h2>Share {kind}</h2></header><div className="chat-dialog-body">
     <p>Share “{item.file_name}” with people or Messenger groups. Group membership controls access; the original remains yours.</p>

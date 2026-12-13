@@ -1,3 +1,4 @@
+import { friendlyError } from './operationErrors';
 import { supabase } from './supabase';
 
 export type FileLocation = { bucket: 'user-files' | 'users'; path: string; id: string | null };
@@ -9,7 +10,7 @@ export type FileObject = { name: string; id: string | null; metadata: { size?: n
 export async function resolveFileLocation(path: string, write = false, signal?: AbortSignal): Promise<FileLocation> {
   const query = supabase.rpc('resolve_user_file_location', { p_path: path, p_write: write });
   const { data, error } = await (signal ? query.abortSignal(signal) : query);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(friendlyError(error));
   if (!data || !['user-files','users'].includes(data.bucket) || typeof data.path !== 'string'
     || data.path.split('/').some((part: string) => !part || part === '.' || part === '..' || /[\\\p{Cc}]/u.test(part))) {
     throw new Error('File storage is unavailable. Refresh the file list and try again.');

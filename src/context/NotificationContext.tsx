@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MessageCircle, X } from 'lucide-react';
@@ -216,7 +217,7 @@ function NotificationSession({ userId, publish }: { userId: string; publish: (ow
   const update = useCallback(async (changes: Partial<NotificationPreferences>) => {
     if (guard.current) return; guard.current = true; settingsVersion.current++; setPending(true); setError('');
     try { const result = await notificationRequest<NotificationSettings>('preferences', changes); if (alive.current) { setSettings(result); await (await notificationCore()).put(`preferences:${userId}`, result.preferences); } }
-    catch (cause) { if (alive.current) setError(cause instanceof Error ? cause.message : 'Could not save notification preferences'); }
+    catch (cause) { if (alive.current) setError(friendlyError(cause, 'Could not save notification preferences')); }
     finally { guard.current = false; if (alive.current) setPending(false); }
   }, [userId]);
   const enable = useCallback(async () => {
@@ -243,7 +244,7 @@ function NotificationSession({ userId, publish }: { userId: string; publish: (ow
       const device = await notificationRequest<{ id: string }>('subscribe', { subscription: subscription.toJSON(), device_label: navigator.userAgent.slice(0, 100) });
       if (!alive.current || sessionIsSignedOut()) { await notificationRequest('disable', { id: device.id }).catch(() => undefined); return; }
       await core.put('binding', { user_id: userId, device_id: device.id }); setDeviceEnabled(true);
-    } catch (cause) { if (alive.current) setError(cause instanceof Error ? cause.message : 'Could not enable notifications'); }
+    } catch (cause) { if (alive.current) setError(friendlyError(cause, 'Could not enable notifications')); }
     finally { guard.current = false; if (alive.current) setPending(false); }
   }, [settings, userId, deviceEnabled]);
   const disable = useCallback(async () => {
@@ -255,7 +256,7 @@ function NotificationSession({ userId, publish }: { userId: string; publish: (ow
       const registration = await notificationWorker();
       if (registration?.active) await workerMessage(registration.active, { type: 'clear-notifications', owner: userId });
       if (alive.current) setDeviceEnabled(false);
-    } catch (cause) { if (alive.current) setError(cause instanceof Error ? cause.message : 'Could not disable notifications'); }
+    } catch (cause) { if (alive.current) setError(friendlyError(cause, 'Could not disable notifications')); }
     finally { guard.current = false; if (alive.current) setPending(false); }
   }, [userId]);
   useEffect(() => { publish(userId, { managed: true, mutedConversations: [...new Set([...(settings?.muted_conversations ?? []), ...conversations.filter(item => item.muted).map(item => item.id)])], settings, loading, pending, error, permission, deviceEnabled, update, enable, disable }); }, [publish, userId, conversations, settings, loading, pending, error, permission, deviceEnabled, update, enable, disable]);

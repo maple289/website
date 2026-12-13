@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { TaskModal } from './TaskModal';
 import { useGuardedClose } from '@/hooks/useGuardedClose';
 import { useDeleteConfirmation } from '@/lib/deleteConfirmation';
@@ -7,7 +8,7 @@ import { supabase } from '@/lib/supabase';
 
 type ShareUser = { id: string; email: string };
 type Grant = { recipient_id: string | null; email: string | null; source_path: string; inherited: boolean };
-const message = (error: unknown) => error && typeof error === 'object' && 'message' in error ? String(error.message) : 'Could not update sharing.';
+const message = (error: unknown) => friendlyError(error, 'Could not update sharing.');
 
 export function FileShareModal({ path, name, isFolder, ownerEmail, onClose, onSaved }: {
   path: string; name: string; isFolder: boolean; ownerEmail: string; onClose: () => void; onSaved: () => void;
@@ -32,7 +33,7 @@ export function FileShareModal({ path, name, isFolder, ownerEmail, onClose, onSa
     let active = true;
     supabase.rpc('get_user_file_sharing', { p_path: path }).then(({ data, error: rpcError }) => {
       if (!active) return;
-      if (rpcError) { setError(rpcError.message); return; }
+      if (rpcError) { setError(friendlyError(rpcError)); return; }
       const grants = (data ?? []) as Grant[];
       initialGrants.current = { users: grants.filter((g) => !g.inherited && g.recipient_id).map((g) => ({ id: g.recipient_id!, email: g.email ?? 'Registered user' })), everyone: grants.some((g) => !g.inherited && !g.recipient_id) };
       setUsers(grants.filter((g) => !g.inherited && g.recipient_id).map((g) => ({ id: g.recipient_id!, email: g.email ?? 'Registered user' })));
@@ -52,7 +53,7 @@ export function FileShareModal({ path, name, isFolder, ownerEmail, onClose, onSa
       setSearching(true);
       const { data, error: rpcError } = await supabase.rpc('search_file_share_users', { p_path: path, p_query: query.trim() }).abortSignal(controller.signal);
       if (controller.signal.aborted) return;
-      if (rpcError) setError(rpcError.message);
+      if (rpcError) setError(friendlyError(rpcError));
       else setResults((data ?? []) as ShareUser[]);
       setSearching(false);
     }, 300);

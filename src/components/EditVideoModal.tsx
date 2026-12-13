@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { uploadValidatedPreview } from '@/lib/mediaUploads';
 import { PHOTO_ACCEPT } from '@/lib/mediaValidation';
 import { TaskModal } from '@/components/TaskModal';
@@ -154,7 +155,7 @@ export function EditVideoModal({ video, onClose, onSaved }: EditVideoModalProps)
         confirmLabel: previewUrl ? 'Replace preview' : 'Delete preview', processingLabel: 'Saving…', onConfirm: saveChanges });
     } else {
       try { await saveChanges(); }
-      catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save changes. Please try again.'); }
+      catch (cause) { setError(friendlyError(cause, 'Could not save changes. Please try again.')); }
     }
   };
 

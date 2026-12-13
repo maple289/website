@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { chromium, firefox, webkit } from 'playwright';
 const base = process.env.TEST_BASE_URL;
@@ -28,7 +28,7 @@ try {
   const writes = [];
   const uploadServer = createServer(async (request, response) => {
    response.setHeader('Access-Control-Allow-Origin', '*'); response.setHeader('Access-Control-Allow-Headers', '*');
-   response.setHeader('Access-Control-Allow-Methods', '*'); response.setHeader('Access-Control-Expose-Headers', 'Location,Upload-Offset,Tus-Resumable');
+   response.setHeader('Access-Control-Allow-Methods', '*'); response.setHeader('Access-Control-Expose-Headers', 'Location,Upload-Offset,Upload-Length,Tus-Resumable');
    if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
    assert.notEqual(request.method, 'DELETE', 'Cancellation never deletes an object');
    const chunks = [];
@@ -38,12 +38,17 @@ try {
     response.setHeader('Tus-Resumable', '1.0.0');
     let id = request.url.split('/').at(-1), item;
     if (request.method === 'POST') {
-     id = String(resumable.size + 1);
      const metadata = Object.fromEntries(request.headers['upload-metadata'].split(',').map(pair => { const [key, value] = pair.split(' '); return [key, Buffer.from(value, 'base64').toString()]; }));
+     id = Buffer.from(metadata.bucketName+'/'+metadata.objectName+'/'+randomUUID()).toString('base64url');
      item = { path: metadata.objectName.replace('/files/', '/'), size: Number(request.headers['upload-length']), chunks: [] };
      resumable.set(id, item);
-     response.setHeader('Location', 'http://127.0.0.1:' + uploadServer.address().port + '/storage/v1/upload/resumable/' + id);
+     response.setHeader('Location', 'https://upload-test.storage.supabase.co/storage/v1/upload/resumable/' + id);
     } else item = resumable.get(id);
+    if (request.method === 'HEAD') {
+     response.setHeader('Upload-Length', String(item.size));
+     response.setHeader('Upload-Offset',String(Buffer.concat(item.chunks).length));
+     response.writeHead(200); response.end(); return;
+    }
     writes.push(item.path);
     if (hold && item.path.endsWith(hold) && request.method === 'PATCH') { held = true; return; }
     item.chunks.push(...chunks);
@@ -190,17 +195,48 @@ try {
    await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles(files);
    for (let i=0; !held && i<200; i++) await new Promise(resolve => setTimeout(resolve, 25));
    assert.ok(held, 'Active upload reached fixture');
-   await dialog.getByRole('button', {name:'Cancel upload'}).click();
+   if (kind==='large') {
+    await dialog.getByRole('button',{name:'Pause',exact:true}).click();
+    held=false;
+    await dialog.getByRole('button',{name:'Resume',exact:true}).click();
+    for(let i=0;!held&&i<100;i++)await new Promise(resolve=>setTimeout(resolve,30));
+    assert.ok(held, 'Resumed active PATCH');
+   }
+   await dialog.getByRole('button', {name:'Cancel all'}).click();
+   await page.getByRole('button',{name:'Cancel all',exact:true}).last().click();
    await dialog.getByText(/2 cancelled/).waitFor({ timeout: 5000 });
    assert.ok(!(await dialog.innerText()).includes('Upload complete'));
    assert.ok(!writes.some(p => p.endsWith('later-' + kind)));
+   const beforeRetry=resumable.size;
    hold = '';
    await dialog.getByRole('button', {name:'Retry unfinished'}).click();
    await dialog.getByText(/Upload complete/).waitFor();
+   assert.equal(resumable.size,beforeRetry,'Resume the original session on retry');
    assert.equal(writes.filter(p => p.endsWith('saved-' + kind)).length, 1);
    for (const f of files) assert.ok(payloads.get(owner + '/Native folder/' + f.name).equals(f.buffer));
    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   }
+  // A reload loses browser File objects. Only reselecting matching content may resume.
+  hold='after-reload'; held=false;
+  const reselected={name:hold,mimeType:'application/octet-stream',buffer:large};
+  await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles([reselected]);
+  for(let i=0;!held&&i<250;i++)await new Promise(resolve=>setTimeout(resolve,25));
+  assert.ok(held);
+  const sessions=resumable.size;
+  await page.reload();
+  await page.getByText('large.bin',{exact:true}).waitFor();
+  hold='';
+  await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles([reselected]);
+  await dialog.getByText(/Upload complete/).waitFor();
+  assert.equal(resumable.size,sessions);
+  assert.ok(payloads.get(owner+'/Native folder/after-reload').equals(large));
+  await dialog.getByRole('button',{name:'Done',exact:true}).click();
+  hold='skip-me'; held=false;
+  await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles(['skip-me','after-skip'].map(name=>({name,mimeType:'text/plain',buffer:Buffer.from('test')})));
+  await dialog.getByRole('button',{name:'Skip current file'}).click();
+  await dialog.getByText(/1 skipped/).waitFor();
+  await dialog.getByRole('button',{name:'Done',exact:true}).waitFor();
+  assert.ok(entries.has(owner+'/Native folder/after-skip'));
   assert.deepEqual(errors, []);
   console.log(`PASS ${engine} ${width}px: folder discovery, listing timeout recovery, mixed drop, empty folders, refresh, duplicates, quota errors, XHR and TUS cancellation, retry checksums and folder continuation`);
   await context.close();

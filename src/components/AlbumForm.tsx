@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { useRef, useState } from 'react';
 import { TaskModal } from './TaskModal';
 import { useGuardedClose } from '@/hooks/useGuardedClose';
@@ -29,7 +30,7 @@ export function AlbumForm({
     try {
       saved(await manageAlbum(album ? 'edit' : 'create', { ...(album && albumRef(album)), name, description }));
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyError(e));
     } finally {
       lock.current = false;
       setBusy(false);

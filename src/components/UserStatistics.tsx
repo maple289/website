@@ -1,3 +1,5 @@
+import { useFileStatisticsRefresh } from '@/lib/fileWork';
+import { friendlyError } from '@/lib/operationErrors';
 import { useEffect, useMemo, useState } from 'react';
 import { BarChart3, ChevronLeft, ChevronRight, FileText, Image, LayoutDashboard, LoaderCircle, RefreshCw, Search, Video } from 'lucide-react';
 import { fetchPersonalAnalytics, formatBytes, type AnalyticsPage, type PersonalDashboard, type PersonalFilters, type PersonalSection } from '@/lib/analytics';
@@ -29,7 +31,7 @@ function usePersonalQuery<T>(section: PersonalSection, filters: PersonalFilters,
     void fetchPersonalAnalytics<T>(section, JSON.parse(key), controller.signal).then(result => {
       if (!controller.signal.aborted) { setData(result); setLoading(false); }
     }, failure => {
-      if (!controller.signal.aborted) { setError(failure instanceof Error ? failure.message : 'Your statistics could not be loaded.'); setLoading(false); }
+      if (!controller.signal.aborted) { setError(friendlyError(failure, 'Your statistics could not be loaded.')); setLoading(false); }
     });
     return () => controller.abort();
   }, [section, key, refresh, enabled]);
@@ -40,6 +42,7 @@ export function UserStatistics() {
   const [section, setSection] = useState<PersonalSection>('overview');
   const [range, setRange] = useState('30'), [from, setFrom] = useState(''), [to, setTo] = useState('');
   const [refresh, setRefresh] = useState(() => Date.now());
+  useFileStatisticsRefresh(setRefresh, false);
   const [search, setSearch] = useState(''), [query, setQuery] = useState(''), [page, setPage] = useState(0);
   const [sort, setSort] = useState('created_at'), [direction, setDirection] = useState<'asc' | 'desc'>('desc');
   const [visibility, setVisibility] = useState(''), [fileType, setFileType] = useState(''), [filterDates, setFilterDates] = useState(false);

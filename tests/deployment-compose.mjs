@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const overlays = ['media-worker', 'file-preview-worker', 'analytics-collector', 'email-dispatcher', 'push-dispatcher'];
-const result = spawnSync('docker', ['compose', ...overlays.flatMap(name => ['-f', `deploy/${name}.compose.yml`]), 'config', '--format', 'json'], {
+const result = spawnSync('docker', ['compose', '--profile', 'file-operations', ...overlays.flatMap(name => ['-f', `deploy/${name}.compose.yml`]), 'config', '--format', 'json'], {
   encoding: 'utf8',
   env: { ...process.env, STREAMLY_PROJECT_ROOT: process.cwd(), SERVICE_ROLE_KEY: 'isolated-fixture', GLOBAL_S3_BUCKET: 'fixture', STORAGE_TENANT_ID: 'fixture', MEDIA_CONVERSION_ROOT: '' },
 });
@@ -16,6 +16,12 @@ for (const [name, service] of Object.entries(config.services)) {
     assert.ok(path.posix.isAbsolute(mount.split(':')[0]), `${name}: invalid tmpfs path ${mount}`);
   }
 }
+const files = config.services['file-operations'];
+assert.equal(files.read_only,true);
+assert.equal(files.volumes.find(v=>v.target==='/storage').read_only,true);
+assert.equal(files.environment.FILE_RECEIPT_CLEANUP,'off');
+assert.equal(files.environment.FILE_AUTOMATIC_RECEIPTS,'off');
+assert.equal(files.volumes.find(v=>v.target==='/locks').type,'volume');
 const worker = config.services['email-dispatcher'];
 assert.equal(worker.read_only, true);
 assert.equal(worker.tmpfs.length, 1, 'comma-separated mount options must remain one YAML string');

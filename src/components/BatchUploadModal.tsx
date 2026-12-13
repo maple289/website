@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { mediaTypeError, validateMediaFile } from '@/lib/mediaValidation';
 import { TaskModal } from '@/components/TaskModal';
 import { useEffect, useRef, useState } from 'react';
@@ -35,7 +36,7 @@ export function BatchUploadModal({ files, kind, visibility, group, onClose, onIt
           update(index, { status: kind === 'video' ? 'Processing' : 'Completed', progress: kind === 'video' ? 95 : 100, message: kind === 'video' ? 'Processing on the server. You can continue browsing.' : warning ?? undefined });
           if (refresh.current) refresh.current();
           else window.dispatchEvent(new CustomEvent('media-uploaded', { detail: kind }));
-        } catch (cause) { update(index, { status: 'Failed', message: cause instanceof Error ? cause.message : 'Upload failed. Please try again.' }); }
+        } catch (cause) { update(index, { status: 'Failed', message: friendlyError(cause, 'Upload failed. Please try again.') }); }
       }
     };
     void Promise.all([worker(), worker()]);

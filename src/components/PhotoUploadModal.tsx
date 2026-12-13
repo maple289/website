@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { mediaTypeError, PHOTO_ACCEPT } from '@/lib/mediaValidation';
 import { TaskModal } from '@/components/TaskModal';
 import { useGuardedClose } from '@/hooks/useGuardedClose';
@@ -69,7 +70,7 @@ export function PhotoUploadModal({ onClose, onUploaded, initialFiles, onItemUplo
       await uploadPhoto({ file, user, fileName, visibility, groupId: group?.id, onProgress: setProgress, onPhase: setPhase });
       if (!onItemUploaded) window.dispatchEvent(new CustomEvent('media-uploaded', { detail: 'photo' }));
       onUploaded();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Upload failed.'); }
+    } catch (cause) { setError(friendlyError(cause, 'Upload failed.')); }
     finally { pending.current = false; setUploading(false); }
   };
 

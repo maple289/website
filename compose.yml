@@ -9,6 +9,7 @@ services:
         VITE_SUPABASE_URL: ${VITE_SUPABASE_URL}
         VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY}
         VITE_MEDIA_COLLECTIONS: ${VITE_MEDIA_COLLECTIONS:-true}
+        VITE_FILE_OPERATIONS: ${VITE_FILE_OPERATIONS:-false}
         VITE_BASE_PATH: ${VITE_BASE_PATH:-/}
     restart: unless-stopped
     environment:

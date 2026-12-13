@@ -121,7 +121,9 @@ try {
     await page.getByRole('button', { name: 'Paste', exact: true }).click();
     const action = page.getByRole('dialog', { name: 'File or folder action', exact: true });
     await action.getByRole('alert').waitFor();
-    assert.ok((await action.getByRole('alert').innerText()).includes('Fixture transfer failure'));
+    const message=await action.getByRole('alert').innerText();
+    assert.match(message,/Service temporarily unavailable|Some contents may have completed/);
+    assert.doesNotMatch(message,/Fixture transfer failure|https?:|ProgressEvent/);
     await action.getByRole('button', { name: 'Continue', exact: true }).click();
     await action.waitFor({state:'hidden'});
     await page.getByRole('button', { name: 'Actions for Src', exact: true }).waitFor();

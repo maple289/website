@@ -61,5 +61,38 @@ services:
       retries: 3
       start_period: 30s
 
+  file-operations:
+    profiles: ["file-operations"]
+    image: ${MEDIA_WORKER_IMAGE:-supabase-media-worker}
+    command: ["python", "file_work.py"]
+    restart: unless-stopped
+    user: "0:0"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 0.35
+    mem_limit: 192m
+    pids_limit: 16
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    environment:
+      SUPABASE_URL: http://kong:8000
+      SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
+      GLOBAL_S3_BUCKET: ${GLOBAL_S3_BUCKET}
+      TENANT_ID: ${STORAGE_TENANT_ID}
+      FILE_SCAN_ZONE: ${FILE_SCAN_ZONE:-UTC}
+      FILE_RECEIPT_CLEANUP: ${FILE_RECEIPT_CLEANUP:-off}
+      FILE_AUTOMATIC_RECEIPTS: ${FILE_AUTOMATIC_RECEIPTS:-off}
+    volumes:
+      - ${STREAMLY_STORAGE_ROOT:-./volumes/storage}:/storage:${FILE_WORK_MOUNT_MODE:-ro}
+      - file_work_locks:/locks
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,time; assert time.time()-os.path.getmtime('/tmp/file-heartbeat') < 150"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
 volumes:
+  file_work_locks:
   media_scratch:

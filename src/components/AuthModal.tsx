@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { TaskModal } from '@/components/TaskModal';
 import { useGuardedClose } from '@/hooks/useGuardedClose';
 import { ProfileNameFields } from './ProfileNameFields';
@@ -169,7 +170,7 @@ export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
                 try {
                   await accountAction({ action: 'request-temporary-password', identifier: email.trim() });
                   setInfo('If your approved account still needs password setup, a temporary password will be emailed. Check your inbox. Wait one minute before requesting another.');
-                } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not send the email. Please try again.'); }
+                } catch (cause) { setError(friendlyError(cause, 'Could not send the email. Please try again.')); }
                 finally { submission.current = 'idle'; setSubmitting(false); }
               }}>Request temporary password</button>
             </>

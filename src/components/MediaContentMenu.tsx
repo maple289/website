@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { useContext, useRef, useState } from 'react';
 import { Download, Eye, FolderPlus, Globe, Link, Lock, Pencil, Share2, Trash2 } from 'lucide-react';
 import { AuthContext } from '@/context/AuthContext';
@@ -30,7 +31,7 @@ export function MediaContentMenu({ kind, item, onPreview, onEdit, onDelete, onAd
   const run = async (action: () => Promise<void>) => {
     if (running.current) return;
     running.current = true; setBusy(true); setError('');
-    try { await action(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not complete this action. Please try again.'); }
+    try { await action(); } catch (cause) { setError(friendlyError(cause, 'Could not complete this action. Please try again.')); }
     finally { running.current = false; setBusy(false); }
   };
   const download = async () => {
@@ -104,7 +105,7 @@ function MediaRenameModal({ kind, item, onClose, onSaved }: { kind: 'video' | 'p
       const { data, error } = await supabase.from(kind === 'video' ? 'videos' : 'photos').update({ file_name: name.trim() }).eq('id', item.id).eq('owner_id', item.owner_id).select('id').single();
       if (error || !data) throw new Error(error?.code === '23505' ? 'An item with that name already exists.' : 'Could not save changes. Please try again.');
       onSaved();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save changes.'); throw cause; }
+    } catch (cause) { setError(friendlyError(cause, 'Could not save changes.')); throw cause; }
     finally { running.current = false; setBusy(false); }
   };
   return <TaskModal aria-label="Rename content" className="fixed inset-0 z-80 flex items-center justify-center bg-slate-950/50 p-4"><form className="content-task-panel" onSubmit={event => {

@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { temporaryShareEndpoint } from '@/lib/temporaryShares';
 import { supabaseAnonKey } from '@/lib/supabase';
@@ -26,7 +27,7 @@ export function TemporarySharePage({ token }: { token: string }) {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? 'This share link is no longer available.');
       setItem(result);
-    }).catch(cause => { if (!controller.signal.aborted) setError(cause.message); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    }).catch(cause => { if (!controller.signal.aborted) setError(friendlyError(cause)); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [url, offset]);
   const pdfEntry = useMemo<FileEntry | null>(() => item && item.type === 'file' &&

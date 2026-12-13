@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, LoaderCircle } from 'lucide-react';
 import { ancestorPaths, loadFileChildren, searchTreeEntries, type FileEntry, type FilePage } from '@/lib/fileTree';
@@ -52,7 +53,7 @@ export function FileTree({ entries, userId, query, label, renderEntry, onEntries
       setSearchEntries(rows);
       setExpanded(new Set(rows.filter((entry) => entry.isFolder).map((entry) => entry.path)));
     }).catch((error) => {
-      if (!controller.signal.aborted) { setSearchEntries(entries); setSearchError(error.message ?? 'Could not reveal parent folders.'); }
+      if (!controller.signal.aborted) { setSearchEntries(entries); setSearchError(friendlyError(error, 'Could not reveal parent folders.')); }
     }).finally(() => { if (!controller.signal.aborted) setRevealing(false); });
     return () => controller.abort();
   }, [entries, searching, query, userId]);
@@ -78,7 +79,7 @@ export function FileTree({ entries, userId, query, label, renderEntry, onEntries
       setBranches((current) => ({ ...current, [path]: { ...page, entries: offset ? [...(current[path]?.entries ?? []), ...page.entries] : page.entries } }));
     } catch (error) {
       if (version !== generation.current.version) return;
-      const message = error && typeof error === 'object' && 'message' in error ? String(error.message) : 'Could not load folder.';
+      const message = friendlyError(error, 'Could not load folder.');
       setBranches((current) => ({ ...current, [path]: { ...current[path], loading: false, error: message } }));
     } finally { if (version === generation.current.version) pending.current.delete(path); }
   }, [userId]);

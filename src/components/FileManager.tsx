@@ -1,3 +1,5 @@
+import { serverFileWork, runFileWork } from '@/lib/fileWork';
+import { FileWorkHistory } from './FileWorkHistory';
 import { TaskModal } from './TaskModal';
 import { ContentContextMenu, type ContentAction } from './ContentContextMenu';
 import { TemporaryShareModal } from './TemporaryShareModal';
@@ -15,7 +17,7 @@ import { useDeleteConfirmation, type DeleteConfirmation } from '@/lib/deleteConf
 import { FileDropArea } from '@/components/FileDropArea';
 import { uploadObject } from '@/lib/mediaUploads';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import * as tus from 'tus-js-client';
+import { UploadQueue, uploadLargeFile } from '@/lib/uploadQueue';
 import {
   ArrowLeft, Check, ChevronRight, Clock3, Cloud, Copy, Download, Eye,
   Folder, FolderPlus, Globe, Grid2X2, GitBranch, HardDrive, Info, Link, List, LoaderCircle, ClipboardPaste,
@@ -30,13 +32,13 @@ import { FileTree } from '@/components/FileTree';
 import { FileVideoThumbnail } from '@/components/FileVideoThumbnail';
 import { ancestorPaths, metadataColumns, loadFileChildren, fromMetadata, type FileEntry, type FileMetadata } from '@/lib/fileTree';
 import { fileListingError, listFileObjects, resolveFileLocation, uploadInventory } from '@/lib/fileStorage';
-import { uploadFailureMessage } from '@/lib/uploadErrors';
+import { friendlyError } from '@/lib/operationErrors';
 import { selectFiles, selectDrop, selectDirectory, runUploadPlan, folderPickerNotice, type DirectoryHandle, type UploadSelection, type UploadSource } from '@/lib/folderUploads';
 
 import { useFileNavigation } from '@/hooks/useFileNavigation';
 type Entry = FileEntry;
 type Metadata = FileMetadata;
-type UploadItem = UploadSource & { state: 'waiting' | 'uploading' | 'done' | 'error' | 'cancelled' | 'skipped'; message?: string; progress?: number };
+type UploadItem = UploadSource & { state: 'waiting' | 'uploading' | 'done' | 'error' | 'cancelled' | 'skipped' | 'omitted'; message?: string; progress?: number };
 type SearchRow = { object_path: string; name: string; location: string; is_folder: boolean; file_size: number; mime_type: string; updated_at: string; is_favorite: boolean };
 
 const SEARCH_PAGE_SIZE = 50;
@@ -70,7 +72,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
     let alive = true;
     const refresh = async () => {
       try { const plans = await unfinishedFileOperations(); if (alive) { setUnfinishedTransfers(plans); setTransferRecoveryError(''); } }
-      catch (error) { if (alive) setTransferRecoveryError(error instanceof Error ? error.message : 'Transfer recovery unavailable.'); }
+      catch (error) { if (alive) setTransferRecoveryError(friendlyError(error, 'Transfer recovery unavailable.')); }
     };
     void refresh(); window.addEventListener('file-transfer-changed', refresh);
     return () => { alive = false; window.removeEventListener('file-transfer-changed', refresh); };
@@ -107,6 +109,9 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
   const [uploadDiscovering, setUploadDiscovering] = useState(false);
   const [uploadNotice, setUploadNotice] = useState('');
   const [uploadRunning, setUploadRunning] = useState(false);
+  const uploadQueue = useRef<UploadQueue | null>(null);
+  const [canSkip, setCanSkip] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [stopping, setStopping] = useState(false);
   const continuePicker = useRef(false);
   const batchDestination = useRef('');
@@ -128,7 +133,9 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
   const listingState = useRef({ version: 0 });
   const uploadingBatch = useRef<AbortController | null>(null);
   useEffect(() => {
-    const cancel = () => uploadingBatch.current?.abort();
+    const cancel = () => uploadingBatch.current?.abort('leaving');
+    const restore = (e: PageTransitionEvent) => { if (e.persisted) void latestLoad.current(); };
+    window.addEventListener('pageshow', restore);
     const warn = (event: BeforeUnloadEvent) => {
       if (!uploadingBatch.current) return;
       event.preventDefault();
@@ -137,6 +144,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
     window.addEventListener('beforeunload', warn);
     window.addEventListener('pagehide', cancel);
     return () => {
+      window.removeEventListener('pageshow', restore);
       window.removeEventListener('beforeunload', warn);
       window.removeEventListener('pagehide', cancel);
       cancel();
@@ -251,7 +259,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
     } catch (err) {
       if (version !== listingState.current.version) return;
       setListingFailed(true);
-      setError(err instanceof Error ? err.message : fileListingError(err));
+      setError(err instanceof Error ? friendlyError(err, fileListingError(err)) : fileListingError(err));
     } finally { if (version === listingState.current.version) { setLoading(false); setSearchRevision((value) => value + 1); } }
   }, [user, view, folder, sharedFolder, sharedOffset, publicFolder]);
 
@@ -290,7 +298,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
       setSearchHasMore(rows.length > SEARCH_PAGE_SIZE);
     } catch (err) {
       if (latestSearchTerm.current.trim() !== query) return;
-      setError(err instanceof Error ? err.message : 'Could not search your files.');
+      setError(friendlyError(err, 'Could not search your files.'));
       if (offset === 0) setSearchResults([]);
     } finally {
       if (latestSearchTerm.current.trim() === query) setSearchLoading(false);
@@ -361,7 +369,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
       for (let start = 0; start < paths.length; start += 1000) {
         const { data, error: rpcError } = await supabase.rpc('get_file_share_indicators', { p_paths: paths.slice(start, start + 1000) });
         if (!active) return;
-        if (rpcError) { setError(rpcError.message); return; }
+        if (rpcError) { setError(friendlyError(rpcError)); return; }
         for (const row of data ?? []) indicators[row.object_path] = row.everyone ? 'everyone' : 'users';
       }
       setShareIndicators(indicators);
@@ -400,12 +408,12 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
       if (result.error || !result.data) throw new Error(result.error?.message ?? 'File unavailable');
       const url = URL.createObjectURL(result.data); const link = document.createElement('a'); link.href = url; link.download = entry.name + (entry.isFolder ? '.zip' : ''); link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
       recordFileEvent(entry, 'download');
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not download this item.'); }
+    } catch (cause) { setError(friendlyError(cause, 'Could not download this item.')); }
     finally { downloading.current = false; setBusy(false); }
   };
   const toggleFavorite = async (entry: Entry) => {
     const { error: updateError } = await supabase.from('user_file_metadata').upsert({ owner_id: user!.id, object_path: entry.path, is_folder: entry.isFolder, is_favorite: !entry.favorite, file_size: entry.size, mime_type: entry.mimeType, trashed_at: entry.trashedAt, updated_at: new Date().toISOString() }, { onConflict: 'owner_id,object_path' });
-    if (updateError) setError(updateError.message); else await load();
+    if (updateError) setError(friendlyError(updateError)); else await load();
   };
   const createFolder = async () => {
     if (!dialog || !user) return;
@@ -421,7 +429,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
         : await supabase.storage.from(location.bucket).upload(`${location.path}/.folder`, new Blob([]), { contentType: 'application/x-directory', upsert: false });
       if (createError) throw createError;
       setDialog(null); await load();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not create this folder.'); }
+    } catch (cause) { setError(friendlyError(cause, 'Could not create this folder.')); }
     finally { setBusy(false); }
   };
   const latestLoad = useRef(load); latestLoad.current = load;
@@ -432,8 +440,21 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
   const stopUpload = () => {
     const batch = uploadingBatch.current;
     if (!batch || batch.signal.aborted) return;
-    setStopping(true);
-    batch.abort();
+    const activeQueue = uploadQueue.current;
+    const alreadyPaused = activeQueue?.paused;
+    activeQueue?.pause();
+    setPaused(true);
+    void requestDelete({
+      title: 'Cancel all remaining uploads?',
+      message: 'Are you sure you want to cancel all remaining uploads? Successfully uploaded files and folders will be preserved.',
+      details: `${uploads.filter(i => i.state === 'waiting' || i.state === 'uploading').length} remaining items. A request already sent may still finish.`,
+      cancelLabel: 'Keep uploading', confirmLabel: 'Cancel all',
+      onConfirm: async () => {
+        if (uploadingBatch.current === batch) { setStopping(true); batch.abort(); }
+      },
+    }).then(confirmed => {
+      if (!confirmed && !alreadyPaused && uploadingBatch.current === batch) { activeQueue?.resume(); setPaused(false); }
+    });
   };
   const startUpload = async (
     discover: (signal: AbortSignal) => Promise<UploadSelection> | UploadSelection,
@@ -447,6 +468,9 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
     }
     const controller = new AbortController();
     const { signal } = controller;
+    const queue = new UploadQueue(signal);
+    uploadQueue.current = queue;
+    setPaused(false);
     uploadingBatch.current = controller;
     batchDestination.current = destination;
     if (mode !== 'retry') continuing.current = mode === 'continue';
@@ -481,6 +505,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
           return next;
         });
         if (previous[index]?.state === 'done' && file) return;
+        await queue.ready();
         const root = relativePath.split('/')[0];
         const saved = inventory?.get(relativePath);
         if (existing.has(root) && !continuing.current && !createdRoots.has(root)) {
@@ -499,36 +524,52 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
         const path = destination + relativePath;
         const location = await resolveFileLocation(path, true, signal);
         signal.throwIfAborted();
+        await queue.ready();
         // Allow a submitted folder creation to settle, so its status is known.
         if (!file) {
           const { error: folderError } = location.bucket === 'users'
             ? await supabase.rpc('create_user_file_folder', { p_path: path })
             : await supabase.storage.from(location.bucket).upload(location.path + '/.folder', new Blob([]), { contentType: 'application/x-directory', upsert: false });
-          if (folderError) throw new Error(folderError.message);
+          if (folderError) throw new Error(friendlyError(folderError, 'Could not create the folder. Check storage space and permissions.'));
         } else {
           if (file.size > 10 * 1024 * 1024 * 1024) throw new Error('Files must be 10 GB or smaller.');
           const progress = (value: number) => { if (!signal.aborted) update({ progress: Math.min(value, 99) }); };
-          if (file.size > 6 * 1024 * 1024) await uploadLargeFile(file, location.bucket, location.path, progress, signal);
-          else {
-            const { error: uploadError } = await uploadObject(location.bucket, location.path, file, file.type || 'application/octet-stream', progress, signal);
-            if (uploadError) throw new Error(uploadError.message);
-          }
+          const active = new AbortController();
+          queue.current = active; setCanSkip(true);
+          try {
+            if (file.size > 6 * 1024 * 1024) await uploadLargeFile(file, location.bucket, location.path, progress, queue);
+            else {
+              const { error: uploadError } = await uploadObject(location.bucket, location.path, file, file.type || 'application/octet-stream', progress, active.signal);
+              if (uploadError) throw new Error(uploadError.message);
+            }
+          } catch (error) {
+            if (signal.reason === 'leaving') throw error;
+            // A lost response (even after abort) may hide a successful commit.
+            // Do not claim success from path or size alone.
+            const { data } = await supabase.from('user_file_metadata').select('object_path')
+              .eq('owner_id', user.id).eq('object_path', path).is('trashed_at', null).limit(1);
+            if (data?.some(row => row.object_path === path)) { update({ state: 'skipped' }); return; }
+            if (active.signal.aborted && !signal.aborted) { update({ state: 'omitted', progress: 0 }); return; }
+            throw error;
+          } finally { queue.current = undefined; setCanSkip(false); }
           recordFileEvent({ path }, 'upload');
         }
         update({ state: 'done', progress: 100 });
-      }, (index, cause) => setUploads(current => current.map((item, i) => i === index ? { ...item, state: 'error', message: cause.message } : item)), signal);
+      }, (index, cause) => setUploads(current => current.map((item, i) => i === index ? { ...item, state: 'error', message: friendlyError(cause, 'Upload interrupted. Check the destination and retry.') } : item)), signal);
     } catch (cause) {
       if (uploadingBatch.current !== controller) return;
       const message = signal.aborted ? 'Upload cancelled. Completed items were kept. Check the destination before retrying.'
-        : cause instanceof Error ? cause.message : 'Upload discovery failed. Check the destination before retrying.';
+        : friendlyError(cause, 'Upload discovery failed. Check the destination before retrying.');
       setUploadNotice(message);
       setUploads(current => current.map(item => item.state === 'waiting' || item.state === 'uploading'
         ? { ...item, state: signal.aborted ? 'cancelled' : 'error', message, progress: 0 } : item));
     } finally {
       if (uploadingBatch.current === controller) {
         uploadingBatch.current = null;
+        uploadQueue.current = null;
+        setPaused(false);
         setUploadRunning(false); setUploadDiscovering(false); setStopping(false);
-        await latestLoad.current();
+        if (signal.reason !== 'leaving') await latestLoad.current();
       }
     }
   };
@@ -602,6 +643,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
     // Keep the exact Trash identity across a failed permanent cleanup/retry.
     // Preparation and cleanup both run only after the explicit confirmation.
     const prepared = new Map<string, Entry>();
+    const requestIds = new Map(items.map(item => [item.path, crypto.randomUUID()]));
     setMenu(null);
     void requestDelete({
       title: emptyTrash ? 'Delete all Trash contents' : permanent ? 'Permanently delete items' : 'Move to Trash',
@@ -624,7 +666,12 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
           for (const item of items) {
             if (completed.has(item.path)) continue;
             current = item;
-            if (forcePermanent || item.trashedAt) {
+            if (serverFileWork) {
+              await runFileWork(requestIds.get(item.path)!, 'submit_file_removal', {
+                p_path: item.path, p_folder: item.isFolder, p_trashed_at: item.trashedAt ?? null,
+                p_permanent: forcePermanent || !!item.trashedAt,
+              });
+            } else if (forcePermanent || item.trashedAt) {
               let target = prepared.get(item.path) ?? item;
               if (!target.trashedAt) { target = await trashEntry(item); prepared.set(item.path, target); }
               await permanentDelete(target);
@@ -636,13 +683,14 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
           // Refresh actual results after partial success, retaining failed targets.
           await load();
           setSelected(items.filter((item) => !completed.has(item.path)).map((item) => item.path));
-          const reason = cause && typeof cause === 'object' && 'message' in cause ? String(cause.message) : 'Please try again.';
+          const reason = friendlyError(cause, 'Please try again.');
           const target = current?.name ?? 'this item';
           if (current && !current.trashedAt && !prepared.has(current.path)
             && cause && typeof cause === 'object' && 'code' in cause && cause.code === '57014') {
             const progress = completed.size ? `${completed.size} selected item(s) completed. ` : '';
             throw new Error(`${progress}Moving "${target}" to Trash timed out. The database rolled back this move. ${forcePermanent ? 'Permanent cleanup did not start for this item. ' : ''}Retry to finish the remaining items.`);
           }
+          if (serverFileWork) throw new Error(`${completed.size} completed. ${reason} Check Operations before retrying.`);
           const failure = permanent ? `Unable to finish deleting "${target}".` : `Could not confirm that "${target}" moved to Trash.`;
           throw new Error(`${failure} ${completed.size ? `${completed.size} selected item(s) completed. ` : ''}${permanent && folders ? 'Some folder contents may already have changed. ' : ''}${forcePermanent ? 'Items prepared for permanent deletion remain in Trash until cleanup completes. ' : ''}${reason} Retry to finish the remaining items.`);
         } finally { setBusy(false); }
@@ -742,7 +790,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
       setDialog(null); setSelected([]); await load();
     } catch (err) {
       await load();
-      setActionError(`${err instanceof Error ? err.message : 'Could not complete that action.'} ${completedTargets.current.size ? `${completedTargets.current.size} item(s) completed. ` : ''}Retry to finish remaining steps.`);
+      setActionError(`${friendlyError(err, 'Could not complete that action.')} ${completedTargets.current.size ? `${completedTargets.current.size} item(s) completed. ` : ''}Retry to finish remaining steps.`);
     }
     finally { operationLock.current = false; setBusy(false); }
   };
@@ -797,7 +845,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
       setEntries((current) => [...current, ...page.entries]);
       setRootOffset(page.nextOffset); setRootHasMore(page.hasMore);
     } catch (err) {
-      if (version === listingState.current.version) setError(err instanceof Error ? err.message : 'Could not load more items.');
+      if (version === listingState.current.version) setError(friendlyError(err, 'Could not load more items.'));
     } finally { if (version === listingState.current.version) setRootPaging(false); }
   };
 
@@ -849,6 +897,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
             </div>}
           </div>
           {!guest && <nav className="mb-4 flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 md:hidden">{([['files', Folder, 'My Files'], ['recent', Clock3, 'Recent'], ['favorites', Star, 'Favorites'], ['shared', Share2, 'Shared'], ['trash', Trash2, 'Trash']] as const).map(([key, Icon, label]) => <button key={key} onClick={() => { navigate({ view: key }); }} className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium ${view === key ? 'bg-blue-50 text-blue-700' : 'text-slate-500'}`}><Icon size={14} />{label}</button>)}</nav>}
+          {serverFileWork && user && <FileWorkHistory key={user.id} refresh={load} />}
           {!guest && transferRecoveryError && <p role="alert" className="mb-3 text-sm text-rose-700">{transferRecoveryError} <button className="underline" onClick={() => window.dispatchEvent(new Event('file-transfer-changed'))}>Retry</button></p>}
           {!guest && unfinishedTransfers.length > 0 && <section aria-label="Unfinished transfers" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
             <h2 className="text-sm font-semibold">Unfinished transfers</h2>
@@ -938,7 +987,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
                 <button onClick={() => addFolder()} className="fluent-button fluent-secondary"><FolderPlus size={18} />Add Folder</button>
                 <button onClick={() => addFolder(true)} className="fluent-button fluent-secondary"><RotateCcw size={16} />Continue folder upload</button>
               </div>
-              <p className="mt-2 text-xs text-slate-500">To continue, choose the same folder again. Only missing files are uploaded. Existing files are kept. New files in shared folders are visible to recipients.</p>
+              <p className="mt-2 text-xs text-slate-500">Reselect the original files or continue with the same folder. Matching large uploads resume when the session is available. Existing files are kept. New files in shared folders are visible to recipients.</p>
             </>}
             <p role="status" className="mt-3 text-sm text-slate-600">{stopping ? 'Stopping upload…' : uploadDiscovering ? 'Checking files and folders…' : uploadNotice}</p>
             {uploads.length > 0 && <p role="status" className="mt-3 text-sm text-slate-600">{uploadSummary(uploads, uploadRunning)}</p>}
@@ -951,7 +1000,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
                     <FileTypeIcon entry={{ name: item.path, mimeType: item.file?.type ?? '', isFolder: !item.file }} size={22} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-slate-800" title={item.path}>{item.path}</p>
-                      <p className="text-xs text-slate-500">{item.state === 'error' ? `Failed: ${item.message}` : item.state === 'uploading' ? `Uploading ${item.progress ?? 0}%` : item.state === 'skipped' ? 'Existing item kept' : item.state === 'done' ? 'Completed' : item.state === 'cancelled' ? 'Cancelled' : 'Waiting'} · {item.file ? formatSize(item.file.size) : 'Folder'}</p>
+                      <p className="text-xs text-slate-500">{item.state === 'error' ? `Failed: ${item.message}` : item.state === 'uploading' ? `Uploading ${item.progress ?? 0}%` : item.state === 'omitted' ? 'Skipped' : item.state === 'skipped' ? 'Existing item kept · check contents' : item.state === 'done' ? 'Completed' : item.state === 'cancelled' ? 'Cancelled' : 'Waiting'} · {item.file ? formatSize(item.file.size) : 'Folder'}</p>
                     </div>
                     {item.state === 'uploading' ? <LoaderCircle className="animate-spin text-blue-600" size={18} /> : item.state === 'done' ? <Check className="text-emerald-500" size={18} /> : item.state === 'error' ? <X className="text-rose-500" size={18} /> : null}
                   </div>
@@ -961,11 +1010,18 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
           </div>
           <div className="mt-4 flex shrink-0 flex-wrap items-center justify-end gap-2">
             {uploadRunning ? <>
-              <span className="mr-auto text-xs text-slate-500">Completed files and folders will be kept.</span>
-              <button onClick={stopUpload} disabled={stopping} className="fluent-button fluent-secondary">Cancel upload</button>
+              <p role="status" className="w-full text-xs text-slate-500">{paused ? 'Paused. Standard uploads finish the current file. Large uploads resume from the server offset.' : 'Keep this tab open. Completed files and folders will be kept.'}</p>
+              <button className="fluent-button fluent-secondary" disabled={uploadDiscovering || stopping} onClick={() => {
+                const queue = uploadQueue.current;
+                if (!queue) return;
+                if (queue.paused) queue.resume(); else queue.pause();
+                setPaused(queue.paused);
+              }}>{paused ? 'Resume' : 'Pause'}</button>
+              <button className="fluent-button fluent-secondary" disabled={!canSkip || stopping} onClick={() => { uploadQueue.current?.skip(); setPaused(false); }}>Skip current file</button>
+              <button onClick={stopUpload} disabled={stopping} className="fluent-button fluent-secondary">Cancel all</button>
             </> : <>
-              {uploads.some(item => item.state === 'cancelled' || item.state === 'error') &&
-                <button onClick={() => void startUpload(() => ({ items: uploads }), 'retry')} className="fluent-button fluent-secondary">Retry unfinished</button>}
+              {uploads.some(item => item.state === 'cancelled' || item.state === 'error' || item.state === 'omitted') &&
+                <button onClick={() => void startUpload(() => ({ items: uploads }), 'retry')} className="fluent-button fluent-secondary">{uploads.some(i => i.state === 'cancelled' || i.state === 'omitted') ? 'Retry unfinished' : 'Retry failed files'}</button>}
               <button onClick={closeUploads} className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">{uploads.length || uploadNotice ? 'Done' : 'Close'}</button>
             </>}
           </div>
@@ -979,9 +1035,16 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
 }
 
 function uploadSummary(items: UploadItem[], running: boolean) {
+  let bytes = 0, transferred = 0, waiting = 0, omitted = 0;
   let files = 0, uploaded = 0, folders = 0, failed = 0, cancelled = 0, skipped = 0, progress = 0;
   for (const item of items) {
-    if (item.file) files++;
+    if (item.file) {
+      files++;
+      if (item.state === 'waiting') waiting++;
+      if (item.state === 'omitted') omitted++;
+      if (item.state !== 'skipped') bytes += item.file.size;
+      transferred += item.file.size * (item.state === 'done' ? 1 : item.state === 'uploading' ? (item.progress ?? 0) / 100 : 0);
+    }
     if (item.state === 'done') {
       if (item.file) uploaded++;
       else folders++;
@@ -990,12 +1053,14 @@ function uploadSummary(items: UploadItem[], running: boolean) {
     else if (item.state === 'cancelled') cancelled++;
     if (item.state === 'uploading') progress += item.progress ?? 0;
   }
-  const percent = Math.floor(((uploaded + folders + skipped) * 100 + progress) / items.length);
+  const percent = bytes ? Math.floor(100 * transferred / bytes) : Math.floor(((uploaded + folders + skipped) * 100 + progress) / items.length);
   const status = [`${uploaded}/${files} files completed`, `${folders}/${items.length - files} folders created`, `${failed} failed`];
+  if (waiting) status.push(`${waiting} waiting`);
+  if (omitted) status.push(`${omitted} skipped`);
   if (skipped) status.push(`${skipped} existing items kept`);
   if (cancelled) status.push(`${cancelled} cancelled`);
   status.push(`${percent}%`);
-  if (!running) status.push(failed || cancelled ? 'Incomplete — check the destination before retrying.' : skipped ? 'Finished without replacing existing items.' : 'Upload complete');
+  if (!running) status.push(failed || cancelled || omitted ? 'Incomplete — check the destination before retrying.' : skipped ? 'Finished without replacing existing items.' : 'Upload complete');
   return status.join(' · ');
 }
 
@@ -1038,45 +1103,4 @@ function AuthenticatedThumbnail({ entry }: { entry: Entry }) {
     if (cached.current?.url === image.url) { URL.revokeObjectURL(cached.current.url); cached.current = null; }
     setImage(current => current?.url === image.url ? null : current);
   }} /> : <FileTypeIcon entry={entry} size={38} />;
-}
-
-async function uploadLargeFile(file: File, bucket: 'user-files' | 'users', path: string, onProgress: (percent: number) => void, signal: AbortSignal): Promise<void> {
-  const baseUrl = import.meta.env.VITE_SUPABASE_URL ?? '';
-  const { data: { session } } = await supabase.auth.getSession();
-  signal.throwIfAborted();
-  if (!session?.access_token) throw new Error('Your sign-in expired. Please sign in again.');
-  const base = new URL(baseUrl);
-  const endpoint = base.hostname.endsWith('.supabase.co')
-    ? `https://${base.hostname.split('.')[0]}.storage.supabase.co/storage/v1/upload/resumable`
-    : new URL('/storage/v1/upload/resumable', base).toString();
-  await new Promise<void>((resolve, reject) => {
-    const upload = new tus.Upload(file, {
-      endpoint,
-      retryDelays: [0, 3000, 5000, 10000, 20000],
-      headers: { authorization: `Bearer ${session.access_token}`, apikey: supabaseAnonKey, 'x-upsert': 'false' },
-      uploadDataDuringCreation: true,
-      removeFingerprintOnSuccess: true,
-      chunkSize: 6 * 1024 * 1024,
-      metadata: { bucketName: bucket, objectName: path, contentType: file.type || 'application/octet-stream', cacheControl: '3600' },
-      onError: error => {
-        detach();
-        // Never expose the resumable URL, storage key or raw transport errors.
-        const status = error instanceof tus.DetailedError ? error.originalResponse?.getStatus() : 0;
-        const longPath = upload.url && new URL(upload.url, endpoint).pathname.split('/').some(part => part.length > 260);
-        reject(new Error(longPath && (!status || status === 400)
-          ? 'The server may have rejected a long upload path. Try a shorter folder or file name.'
-          : uploadFailureMessage(status)));
-      },
-      onProgress: (uploaded, total) => onProgress(Math.round(uploaded / total * 100)),
-      onSuccess: () => { detach(); resolve(); },
-    });
-    // abort(false) cancels requests and retry timers without deleting any
-    // server object. The tus client suppresses onError when aborted.
-    function abort() {
-      void upload.abort(false).then(() => reject(signal.reason), reject);
-    }
-    signal.addEventListener('abort', abort, { once: true });
-    function detach() { signal.removeEventListener('abort', abort); }
-    try { upload.start(); } catch (error) { detach(); reject(error); }
-  });
 }

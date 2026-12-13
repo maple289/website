@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { TaskModal } from '@/components/TaskModal';
 import { useGuardedClose } from '@/hooks/useGuardedClose';
 import { useRef, useState } from 'react';
@@ -39,7 +40,7 @@ export function EditPhotoModal({ photo, onClose, onSaved }: { photo: Photo; onCl
         throw new Error('Could not save this photo. It may have been deleted or your access changed.');
       }
       onSaved(data as Photo);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save your changes. Please try again.'); }
+    } catch (cause) { setError(friendlyError(cause, 'Could not save your changes. Please try again.')); }
     finally { submitting.current = false; setSaving(false); }
   };
 

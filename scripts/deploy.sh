@@ -98,6 +98,10 @@ fi
 # The credential stays inside the worker; the probe requests no user records.
 runtime_stack exec -T media-worker python - < "$project_root/scripts/check-runtime-api.py"
 
+if grep -Eq '^VITE_FILE_OPERATIONS=true$' "$app_env"; then
+  runtime_stack --profile file-operations up -d --wait --wait-timeout 180 file-operations
+fi
+
 # Seed the currently running build before the first cache-volume cutover.
 # -m gives extracted chunks a fresh retention period, regardless of image age.
 if [ -n "$(docker compose --env-file "$app_env" -f "$project_root/compose.yml" ps -q web)" ]; then

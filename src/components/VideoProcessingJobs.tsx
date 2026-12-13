@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, LoaderCircle, RotateCcw, Trash2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
@@ -30,7 +31,7 @@ export function VideoProcessingJobs({ searchTerm, visibleIds, groupId }: { searc
       setJobs(current => current.map(row => row.id === job.id ? { ...row, status: 'queued', error: null } : row));
       window.dispatchEvent(new CustomEvent('media-processing'));
     } catch (error) {
-      setRetryError(error && typeof error === 'object' && 'message' in error ? String(error.message) : 'Unable to retry processing. Please try again.');
+      setRetryError(friendlyError(error, 'Unable to retry processing. Please try again.'));
     } finally { retrying.current.delete(job.id); setRetryIds([...retrying.current]); }
   };
   useEffect(() => {
@@ -110,7 +111,7 @@ export function VideoProcessingJobs({ searchTerm, visibleIds, groupId }: { searc
           <div className="mg-card-body">
             <h3 className="mg-title" title={job.file_name}>{job.file_name}</h3>
             <p className="mg-meta">{job.visibility === 'private' ? 'Private' : 'Public'}{job.status === 'queued' ? ' · Waiting for a processing slot' : ''}</p>
-            {failed && <p className="mg-error">{job.error || 'Unable to process this video. Please upload a supported, undamaged source.'}</p>}
+            {failed && <p className="mg-error">{friendlyError(job.error, 'Unable to process this video. Please upload a supported, undamaged source.')}</p>}
           </div>
         </article>;
       })}</div>

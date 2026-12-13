@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/operationErrors';
 import { mediaTypeError, VIDEO_ACCEPT, PHOTO_ACCEPT } from '@/lib/mediaValidation';
 import { TaskModal } from '@/components/TaskModal';
 import { useGuardedClose } from '@/hooks/useGuardedClose';
@@ -117,7 +118,7 @@ export function UploadModal({ onClose, onUploaded, initialFiles, onItemUploaded,
       await uploadVideo({ file, user, fileName, visibility, groupId: group?.id, previewImage, onProgress: setUploadProgress, onPhase: setPhase });
       if (!onItemUploaded) window.dispatchEvent(new CustomEvent('media-uploaded', { detail: 'video' }));
       onUploaded();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Upload failed.'); }
+    } catch (cause) { setError(friendlyError(cause, 'Upload failed.')); }
     finally { pending.current = false; setUploading(false); }
   };
 
