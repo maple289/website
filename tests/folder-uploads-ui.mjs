@@ -15,8 +15,8 @@ const browser = await type.launch({ headless: true, ...(channel ? { channel } : 
 const temp = await mkdtemp(path.join(os.tmpdir(), 'myhostage-folders-'));
 const owner = '11111111-1111-4111-8111-111111111111';
 const picked = path.join(temp, 'Folder with spaces');
-await mkdir(path.join(picked, 'Deep'), { recursive: true });
-await writeFile(path.join(picked, 'Deep', 'README'), 'nested payload');
+await mkdir(path.join(picked, 'Deep + Nested'), { recursive: true });
+await writeFile(path.join(picked, 'Deep + Nested', 'README'), 'nested payload');
 await writeFile(path.join(picked, 'é & 文件.txt'), 'unicode payload');
 try {
  for (const width of [1440, 390]) {
@@ -36,6 +36,7 @@ try {
    catch (error) { if (error.code === 'ECONNRESET') return; throw error; }
    if (request.url.includes('/upload/resumable')) {
     response.setHeader('Tus-Resumable', '1.0.0');
+    assert.equal(request.headers['x-upsert'], 'false');
     let id = request.url.split('/').at(-1), item;
     if (request.method === 'POST') {
      const metadata = Object.fromEntries(request.headers['upload-metadata'].split(',').map(pair => { const [key, value] = pair.split(' '); return [key, Buffer.from(value, 'base64').toString()]; }));
@@ -56,6 +57,8 @@ try {
     if (payload.length === item.size) { entries.set(item.path, { folder: false, size: payload.length }); payloads.set(item.path, payload); }
     response.writeHead(request.method === 'POST' ? 201 : 204); response.end(); return;
    }
+   // The production IIS proxy rejects both literal and encoded plus signs.
+   if (/\+|%2b/i.test(request.url)) { response.writeHead(404); response.end(); return; }
    const physical = decodeURIComponent(request.url.split('/users/')[1]);
    const p = physical.replace('/files/', '/');
    writes.push(p);
@@ -81,6 +84,13 @@ try {
    const request = route.request(), url = new URL(request.url());
    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' } });
    const body = () => request.postDataJSON();
+   if (url.pathname.endsWith('/functions/v1/download-user-file')) {
+    assert.equal(request.method(), 'POST');
+    assert.equal(request.headers().authorization, 'Bearer fixture');
+    const bytes = payloads.get(body().path);
+    assert.ok(bytes);
+    return route.fulfill({ body: bytes, contentType: 'application/octet-stream' });
+   }
    if (url.pathname.endsWith('/rpc/create_user_file_folder')) {
     const p = body().p_path;
     if (p.endsWith('/' + rejectName) || entries.has(p)) return route.fulfill({ status: 409, json: { message: 'Folder conflict' } });
@@ -116,8 +126,8 @@ try {
   const dialog = page.getByRole('dialog', { name: 'Upload files' });
   await dialog.getByText(/Upload complete/).waitFor();
   assert.equal(entries.size, 4); assert.equal(payloads.size, 2);
-  assert.equal(entries.get(owner + '/Folder with spaces/Deep').folder, true);
-  assert.equal(createHash('sha256').update(payloads.get(owner + '/Folder with spaces/Deep/README')).digest('hex'), createHash('sha256').update('nested payload').digest('hex'));
+  assert.equal(entries.get(owner + '/Folder with spaces/Deep + Nested').folder, true);
+  assert.equal(createHash('sha256').update(payloads.get(owner + '/Folder with spaces/Deep + Nested/README')).digest('hex'), createHash('sha256').update('nested payload').digest('hex'));
   assert.match(await dialog.innerText(), /Empty folders are not included/);
   await mkdir('output/folder-uploads', { recursive: true });
   await page.screenshot({ path: `output/folder-uploads/${engine}-${width}.png` });
@@ -129,8 +139,8 @@ try {
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   await page.evaluate(() => { window.showDirectoryPicker = undefined; });
   await page.getByText('Folder with spaces', { exact: true }).dblclick();
-  await page.getByText('Deep', { exact: true }).waitFor();
-  await page.reload(); await page.getByText('Deep', { exact: true }).waitFor();
+  await page.getByText('Deep + Nested', { exact: true }).waitFor();
+  await page.reload(); await page.getByText('Deep + Nested', { exact: true }).waitFor();
   // Mixed folder/file drop into the nested destination, with an empty directory.
   await page.locator('.fm-drop-area').evaluate(element => {
    const leaf = name => ({ name, isFile: true, isDirectory: false, file: ok => ok(new File(['drop payload'], name)) });
@@ -181,9 +191,37 @@ try {
   await dialog.locator('button:not(:disabled)').filter({ hasText: /^Done$/ }).waitFor();
   assert.ok(entries.get(owner + '/Native folder/Empty').folder);
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  const specialName = '2013-01-01   Example   ( first + second ).jpg';
+  const jpeg = Buffer.alloc(2 * 1024 * 1024, 31);
+  const specialKey = owner + '/Native folder/' + specialName;
   const large = Buffer.alloc(7 * 1024 * 1024, 37);
   await page.getByText('Native folder', { exact: true }).dblclick();
   await page.getByText('Empty', { exact: true }).waitFor();
+  await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles({ name: specialName, mimeType: 'image/jpeg', buffer: jpeg });
+  await dialog.getByText(/Upload complete/).waitFor({ timeout: 15000 });
+  assert.ok(payloads.get(specialKey)?.equals(jpeg));
+  assert.ok([...resumable.values()].some(item => item.path === specialKey));
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.locator('.fm-card').filter({ hasText: 'first + second' }).getByRole('button', { name: /Actions for/ }).click();
+  // Firefox may collapse repeated spaces in its Save As suggestion.
+  // Verify the exact original filename supplied by the app before browser normalization.
+  await page.evaluate(() => {
+   const click = HTMLAnchorElement.prototype.click;
+   HTMLAnchorElement.prototype.click = function () {
+    if (this.download) window.requestedName = this.download;
+    return click.call(this);
+   };
+  });
+  const download = page.waitForEvent('download', { timeout: 10000 });
+  await page.getByRole('menuitem', { name: 'Download', exact: true }).click();
+  const received = await download;
+  const stream = await received.createReadStream();
+  const parts = [];
+  for await (const chunk of stream) parts.push(chunk);
+  assert.ok(Buffer.concat(parts).equals(jpeg));
+  assert.equal(await page.evaluate(() => window.requestedName), specialName);
+  assert.equal(received.suggestedFilename().replace(/ +/g, ' '), specialName.replace(/ +/g, ' '));
+  console.log('PASS '+engine+' '+width+'px: small plus-name upload and download with exact bytes');
   await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles({ name: 'large.bin', mimeType: 'application/octet-stream', buffer: large });
   await dialog.getByText('large.bin', { exact: true }).waitFor();
   await dialog.locator('button:not(:disabled)').filter({ hasText: /^Done$/ }).waitFor();

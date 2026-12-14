@@ -6,7 +6,7 @@ const suites = [
   'tests/folder-uploads-db.mjs',
   'tests/large-folder-trash.mjs',
   'tests/picomatch-security.mjs',
-  'tests/pdf-preview-access.mjs',
+  'tests/pdf-preview-access.mjs', 'tests/plus-file-access.mjs',
   'tests/audit-account-security.mjs', 'tests/audit-media-security.mjs', 'tests/audit-client-resilience.mjs',
   'tests/public-preview-access.mjs', 'tests/image-data-url.mjs',
   'scripts/test-registration-email.mjs', 'tests/video-bitrate-settings.mjs', 'tests/admin-statistics-reset-db.mjs',

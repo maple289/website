@@ -17,7 +17,7 @@ import { useDeleteConfirmation, type DeleteConfirmation } from '@/lib/deleteConf
 import { FileDropArea } from '@/components/FileDropArea';
 import { uploadObject } from '@/lib/mediaUploads';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { UploadQueue, uploadLargeFile } from '@/lib/uploadQueue';
+import { UploadQueue, uploadResumableFile } from '@/lib/uploadQueue';
 import {
   ArrowLeft, Check, ChevronRight, Clock3, Cloud, Copy, Download, Eye,
   Folder, FolderPlus, Globe, Grid2X2, GitBranch, HardDrive, Info, Link, List, LoaderCircle, ClipboardPaste,
@@ -537,8 +537,11 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
           const active = new AbortController();
           queue.current = active; setCanSkip(true);
           try {
-            if (file.size > 6 * 1024 * 1024) await uploadLargeFile(file, location.bucket, location.path, progress, queue);
-            else {
+            // IIS rejects even percent-encoded "+" in a URL path. TUS sends
+            // the exact storage key in metadata, including for small files.
+            if (file.size > 6 * 1024 * 1024 || location.path.includes('+')) {
+              await uploadResumableFile(file, location.bucket, location.path, progress, queue);
+            } else {
               const { error: uploadError } = await uploadObject(location.bucket, location.path, file, file.type || 'application/octet-stream', progress, active.signal);
               if (uploadError) throw new Error(uploadError.message);
             }

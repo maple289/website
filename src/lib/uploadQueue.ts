@@ -45,7 +45,7 @@ export function approvedSession(url: string, endpoint: string, origin: string) {
   } catch { return false; }
 }
 
-export async function uploadLargeFile(file: File, bucket: string, path: string, progress: (value: number) => void, queue: UploadQueue) {
+export async function uploadResumableFile(file: File, bucket: string, path: string, progress: (value: number) => void, queue: UploadQueue) {
   const base = new URL(import.meta.env.VITE_SUPABASE_URL);
   const origin = base.origin;
   if (base.hostname.endsWith('.supabase.co')) base.hostname = base.hostname.split('.')[0]+'.storage.supabase.co';
@@ -120,7 +120,7 @@ export async function uploadLargeFile(file: File, bucket: string, path: string, 
             url = upload.url; remember(url);
           }
         },
-        onProgress: (n,total) => { if (!stopped) progress(Math.round(n / total * 100)); },
+        onProgress: (n,total) => { if (!stopped && total > 0) progress(Math.round(n / total * 100)); },
         onError: error => {
           if (stopped) return;
           detach();

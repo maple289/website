@@ -15,15 +15,25 @@ export async function downloadFile(entry: FileEntry, maximumBytes?: number): Pro
   try {
     let url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/serve-public-file?id=${encodeURIComponent(entry.id ?? '')}`;
     let token = supabaseAnonKey;
+    let body: string | undefined;
     if (!entry.id) {
       const { data } = await supabase.auth.getSession();
       if (!data.session) throw new Error('Please sign in to download this file.');
       const location = await resolveFileLocation(entry.path);
-      url = `${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/authenticated/${location.bucket}/${location.path.split('/').map(encodeURIComponent).join('/')}`;
+      if (location.path.includes('+')) {
+        // Use a fixed URL for keys that IIS rejects. The server independently
+        // resolves the virtual path with this user's current permissions.
+        url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/download-user-file`;
+        body = JSON.stringify({ path: entry.path });
+      } else {
+        url = `${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/authenticated/${location.bucket}/${location.path.split('/').map(encodeURIComponent).join('/')}`;
+      }
       token = data.session.access_token;
     }
     const response = await fetch(url, {
-      headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${token}` }, cache: 'no-store',
+      ...(body && { method: 'POST', body, redirect: 'error' }),
+      headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${token}`, ...(body && { 'Content-Type': 'application/json' }) },
+      cache: 'no-store',
     });
     if (!response.ok) throw new Error('This file is no longer available.');
     // Only allow existing safe preview types; HTML/SVG are never inline documents.
