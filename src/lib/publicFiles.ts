@@ -1,6 +1,6 @@
 import { supabase, supabaseAnonKey } from '@/lib/supabase';
 import type { FileEntry, FilePage } from '@/lib/fileTree';
-import { resolveFileLocation } from './fileStorage';
+import { needsFixedFileUrl, resolveFileLocation } from './fileStorage';
 
 export async function loadPublicFiles(path = '', offset = 0, query = ''): Promise<FilePage> {
   const { data, error } = await supabase.rpc('list_public_user_files', {
@@ -20,7 +20,7 @@ export async function downloadFile(entry: FileEntry, maximumBytes?: number): Pro
       const { data } = await supabase.auth.getSession();
       if (!data.session) throw new Error('Please sign in to download this file.');
       const location = await resolveFileLocation(entry.path);
-      if (location.path.includes('+')) {
+      if (needsFixedFileUrl(location.path)) {
         // Use a fixed URL for keys that IIS rejects. The server independently
         // resolves the virtual path with this user's current permissions.
         url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/download-user-file`;

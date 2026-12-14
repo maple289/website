@@ -26,6 +26,21 @@ This targets the active layout-2 `users` file namespace. Legacy keys remain
 readable and are not rewritten. The migration does not cancel tracking, delete
 files, or execute pending transfers.
 
+## Long encoded names
+
+Migration `20261214080000_split_long_encoded_file_names.sql` splits hex components
+longer than 254 characters after each group of 254 digits. A trailing hyphen
+marks a continuation into the next physical component on the 255-byte volume.
+Decoding verifies the canonical encoding. These internal boundaries never appear
+in the virtual listing. The full object key remains limited to 1,024 bytes.
+
+Use the standard deployment backup and migration workflow. The migration aborts
+if existing encoded keys already have overlong components. It replaces only
+the two mapping functions and preserves existing files, rows and access grants.
+After a split key has been written, retain the new mapping on frontend rollback.
+Reverting the decoder alone would hide those files. Restore matching database
+and storage snapshots together if a full recovery becomes necessary.
+
 ## Deployment and recovery
 
 Apply the new database migration through the normal deployment process. No

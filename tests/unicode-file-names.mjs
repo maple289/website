@@ -36,6 +36,23 @@ try {
   for (const view of ['analytics_media_objects', 'analytics_object_inventory'])
     await db.exec(analyticsLayout.match(new RegExp('CREATE OR REPLACE VIEW public\\.' + view + '[\\s\\S]*?;'))[0]);
   await db.exec(await readFile('supabase/migrations/20261118010000_unicode_file_names.sql', 'utf8'));
+  await db.exec(await readFile('supabase/migrations/20261214080000_split_long_encoded_file_names.sql', 'utf8'));
+  for (const length of [93,119,127,128,136,255]) {
+    const name = '[Test] ' + 'a'.repeat(length - 11) + '.mht';
+    const virtual = owner + '/Project/WWW/' + name;
+    const physical = await key(virtual);
+    assert.equal(name.length, length);
+    assert.ok(physical.split('/').every(segment => Buffer.byteLength(segment) <= 255));
+    assert.equal(physical.includes('-/'), length > 127);
+    assert.equal(await decode(physical), virtual);
+    if (length > 127) {
+      assert.equal(await decode(physical.replace('-/', '')), null);
+      assert.equal(await decode(physical.replace('-/', '-/-/')), null);
+    } else assert.equal(physical.split('/').at(-1),Buffer.from(name).toString('hex'));
+  }
+  const multibyte = owner + '/' + '音'.repeat(90) + '/example.mht';
+  assert.equal(await decode(await key(multibyte)),multibyte);
+  console.log('PASS long hex keys, canonical segmentation, unchanged short names and nested Unicode');
   await db.exec('GRANT SELECT ON analytics_content,fixture_analytics_actions,analytics_object_inventory TO authenticated');
   const folder = owner + '/EVERYONE', source = folder + '/MyHostage_User_Guide_RU.pdf';
   const destination = folder + '/MyHostage_Руководство пользователя.pdf';

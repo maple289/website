@@ -2,6 +2,12 @@ import { friendlyError } from './operationErrors';
 import { supabase } from './supabase';
 
 export type FileLocation = { bucket: 'user-files' | 'users'; path: string; id: string | null };
+
+// IIS filters these URL segments before Storage sees the request. Carry the
+// key in authenticated upload metadata or the download body instead.
+export function needsFixedFileUrl(path: string) {
+  return path.includes('+') || /(?:^|\/)web\.config(?:\/|$)/i.test(path);
+}
 export type FileObject = { name: string; id: string | null; metadata: { size?: number; mimetype?: string } | null;
   created_at: string | null; updated_at: string | null };
 

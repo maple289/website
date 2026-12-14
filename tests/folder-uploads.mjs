@@ -39,6 +39,30 @@ let captured = 0;
 await selectDrop({ items: [tree, entryFile('later')].map(entry => ({ kind: 'file', webkitGetAsEntry: () => { captured++; return entry; }, getAsFile: () => null })) });
 assert.equal(captured, 2);
 const handle = (name, children = []) => ({ name, kind: 'directory', async *values() { yield* children; } });
+const denied = new DOMException('Access blocked', 'NotReadableError');
+const unavailable = async () => { throw denied; };
+const nativeDenied = await selectDirectory(handle('Test', [
+  { name: 'blocked.txt', kind: 'file', getFile: unavailable },
+  { name: 'available.txt', kind: 'file', getFile: async () => file('available.txt') },
+]));
+const dropDenied = await selectDrop(drop([directory('Test', [
+  { ...entryFile('blocked.txt'), file: (_ok, fail) => fail(denied) }, entryFile('available.txt'),
+])]));
+for (const selection of [nativeDenied, dropDenied]) {
+  const sent = [], deniedFiles = [];
+  await runUploadPlan(selection.items, async item => sent.push(item.path), (i, cause) => {
+    assert.ok(cause instanceof exports.UnreadableFileError);
+    deniedFiles.push(selection.items[i].path);
+  });
+  assert.deepEqual(sent, ['Test', 'Test/available.txt']);
+  assert.deepEqual(deniedFiles, ['Test/blocked.txt']);
+}
+await assert.rejects(exports.readLocalFile(() => new Promise(() => {}), undefined, 5), exports.UnreadableFileError);
+const cancelRead = new AbortController();
+const pendingRead = exports.readLocalFile(() => new Promise(() => {}), cancelRead.signal);
+cancelRead.abort();
+await assert.rejects(pendingRead, {name:'AbortError'});
+console.log('PASS isolated device read failures during native selection and drop, read timeout and cancellation');
 const native = await selectDirectory(handle('Native', [handle('Empty'), handle('Deep', [{ name: 'README', kind: 'file', getFile: async () => file('README') }])]));
 assert.deepEqual(native.items.map(item => item.path), ['Native', 'Native/Empty', 'Native/Deep', 'Native/Deep/README']);
 const attempted = [], failures = [];
@@ -58,3 +82,33 @@ assert.equal(visited.length, 1);
 await assert.rejects(selectDirectory(handle('Cancelled'), stop.signal), { name: 'AbortError' });
 await assert.rejects(selectDrop(drop([tree]), stop.signal), { name: 'AbortError' });
 console.log('PASS folder discovery, mixed selections, batched traversal, empty directories, names, paths, permissions/quota failure propagation and interruption isolation');
+
+const progressSource = await readFile('src/lib/uploadProgress.ts', 'utf8');
+const progress = {};
+new Function('exports', ts.transpileModule(progressSource, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText)(progress);
+const folders = Array.from({length:5602}, (_, i) => ({path:'Folder'+i}));
+const sample = file('example.txt');
+const files = Array.from({length:24250}, (_, i) => ({path:'Folder0/'+i, file:sample}));
+const batch = progress.createUploadBatch([...folders, ...files], []);
+for (let i=0; i<425; i++) batch.update(i, {state:'done'});
+batch.update(425, {state:'uploading'});
+const preparing = batch.snapshot(true);
+assert.equal(preparing.stage, 'Preparing folders');
+assert.equal(preparing.percent, 7);
+assert.match(preparing.summary, /425\/5602 folders created/);
+assert.equal(preparing.rows.length, 1);
+for (let i=425; i<folders.length; i++) batch.update(i, {state:'done'});
+for (let i=0; i<files.length/2; i++) batch.update(folders.length+i, {state:'done'});
+const halfway = batch.snapshot(true);
+assert.equal(halfway.stage, 'Uploading files');
+assert.equal(halfway.percent, 50);
+assert.equal(halfway.remaining, 12125);
+batch.stop('cancelled', 'Stopped');
+const stopped = batch.snapshot(false);
+assert.match(stopped.summary, /12125 cancelled.*Incomplete/);
+const retry = progress.createUploadBatch(stopped.rows, stopped.rows);
+assert.equal(retry.snapshot(true).remaining, 12125);
+for (let i=folders.length+12125; i<stopped.rows.length; i++) retry.update(i, {state:'skipped'});
+assert.equal(retry.snapshot(false).remaining, 0);
+assert.match(retry.snapshot(false).summary, /12125 existing items kept.*Finished without replacing/);
+console.log('PASS progress for 5,602 folders and 24,250 files, cancellation and continuation');

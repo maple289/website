@@ -199,7 +199,8 @@
 
 .file-manager .fm-menu,
 .file-manager .fm-dialog,
-.file-manager [role='dialog'] {
+/* The upload overlay must stay translucent. Its inner .fm-dialog is the panel. */
+.file-manager [role='dialog']:not(.fm-upload-overlay) {
   background: linear-gradient(145deg, white, #f7faff);
   border: 1px solid #e0e7f0;
   border-radius: 16px;

@@ -7,7 +7,7 @@ import { uploadFailureMessage } from '@/lib/uploadErrors';
 type Options = { file: File; user: { id: string; email?: string }; fileName: string; visibility: 'private' | 'public'; groupId?: string; onProgress: (value: number) => void; previewImage?: string | null; onPhase?: (phase: 'Validating' | 'Uploading' | 'Processing') => void };
 type StagingBucket = 'media-staging' | 'staging';
 
-export async function uploadObject(bucket: string, path: string, file: Blob, mimeType: string, onProgress: (value: number) => void, signal?: AbortSignal): Promise<{ error: { message: string } | null }> {
+export async function uploadObject(bucket: string, path: string, file: Blob, mimeType: string, onProgress: (value: number) => void, signal?: AbortSignal): Promise<{ error: { message: string; status?: number } | null }> {
   const { data: { session } } = await supabase.auth.getSession();
   signal?.throwIfAborted();
   if (!session) return { error: { message: 'Please sign in again to upload.' } };
@@ -24,7 +24,7 @@ export async function uploadObject(bucket: string, path: string, file: Blob, mim
       if (request.status >= 200 && request.status < 300) resolve({ error: null });
       else {
         const message = uploadFailureMessage(request.status);
-        resolve({ error: { message } });
+        resolve({ error: { message, status: request.status } });
       }
     };
     request.onerror = () => resolve({ error: { message: uploadFailureMessage() } });

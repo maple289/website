@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 
-// Keep a literal "+" out of IIS request paths. Do not accept a physical key,
+// Keep "+" and web.config segments out of IIS request paths. Do not accept a physical key,
 // use a service credential, or mint a link. Storage still enforces caller RLS.
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -13,7 +13,8 @@ const headers = {
 };
 const unavailable = () => new Response("File unavailable", { status: 404, headers });
 const validPath = (value: unknown): value is string =>
-  typeof value === "string" && value.length < 2048 && value.includes("+") &&
+  typeof value === "string" && value.length < 2048 &&
+  (value.includes("+") || /(?:^|\/)web\.config(?:\/|$)/i.test(value)) &&
   value.split("/").every(part => part && part !== "." && part !== ".." && !/[\\\p{Cc}]/u.test(part));
 
 Deno.serve(async (req: Request) => {

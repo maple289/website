@@ -79,5 +79,17 @@ try {
   denyStorage = true;
   assert.equal((await post('owner')).status, 404);
   assert.equal(calls.length, 3);
+  denyStorage = false;
+  for (const name of ['WWW/web.config', 'WWW/Web.CONFIG', 'web.config/readme.txt']) {
+    const value = owner + '/703   Example/' + name;
+    await sql("INSERT INTO storage.objects(bucket_id,name) VALUES('users',streamly_internal.file_storage_key($1))", [value]);
+    const before = calls.length;
+    assert.equal((await post('member', value)).status, 404);
+    assert.equal(calls.length, before);
+    assert.equal((await post('owner', value)).status, 200);
+    assert.deepEqual(calls.at(-1), [base + '/storage/v1/object/authenticated/users/' +
+      value.replace('/', '/files/').split('/').map(encodeURIComponent).join('/'), 'Bearer owner']);
+  }
+  console.log('PASS web.config segments, exact casing, owner access and unrelated account denial');
   console.log('PASS plus-sign file downloads, caller credentials, permission revocation and Storage denial');
 } finally { await db.close(); }

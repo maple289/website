@@ -1,17 +1,27 @@
 import * as tus from 'tus-js-client';
 import { supabase, supabaseAnonKey } from './supabase';
 import { uploadFailureMessage } from './uploadErrors';
+import { readLocalFile } from './folderUploads';
 
 export class UploadQueue {
   paused = false;
   current?: AbortController;
+  private idle?: ReturnType<typeof setTimeout>;
   private wake?: () => void;
   pauseTransfer?: () => void;
   constructor(readonly signal: AbortSignal) {
     signal.addEventListener('abort', () => { this.current?.abort(); this.resume(); }, { once: true });
   }
-  pause() { this.paused = true; this.pauseTransfer?.(); }
-  resume() { this.paused = false; this.wake?.(); this.wake = undefined; }
+  // Bound inactivity, not the duration of a large transfer or a deliberate pause.
+  heartbeat() {
+    clearTimeout(this.idle);
+    const active = this.current;
+    if (!active || active.signal.aborted || this.paused) return;
+    this.idle = setTimeout(() => active.abort(new DOMException('No upload progress', 'TimeoutError')), 120000);
+  }
+  finishFile() { clearTimeout(this.idle); this.current = undefined; }
+  pause() { this.paused = true; clearTimeout(this.idle); this.pauseTransfer?.(); }
+  resume() { this.paused = false; this.heartbeat(); this.wake?.(); this.wake = undefined; }
   skip() { this.current?.abort(); this.resume(); }
   async ready() {
     while (this.paused) await new Promise<void>(resolve => { this.wake = resolve; });
@@ -31,7 +41,9 @@ async function resumeKey(file: File, identity: string, queue: UploadQueue) {
   hashes.set(await hash(new TextEncoder().encode(identity)));
   for (let pos = 0; pos < file.size; pos += chunkSize) {
     await queue.ready();
-    hashes.set(await hash(await file.slice(pos, pos + chunkSize).arrayBuffer()), (1 + pos / chunkSize) * 32);
+    const block = await readLocalFile(() => file.slice(pos, pos + chunkSize).arrayBuffer(), queue.current?.signal);
+    queue.heartbeat();
+    hashes.set(await hash(block), (1 + pos / chunkSize) * 32);
   }
   return 'mh:tus:1:' + Array.from(await hash(hashes), b => b.toString(16).padStart(2,'0')).join('');
 }

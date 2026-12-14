@@ -25,6 +25,8 @@ try {
   const page = await context.newPage(), entries = new Map(), errors = [], payloads = new Map(), resumable = new Map();
   let rejectName = '';
   let hold = '', held = false, timeout = false;
+  let releaseFolder;
+  const folderPending = new Promise(resolve => { releaseFolder = resolve; });
   const writes = [];
   const uploadServer = createServer(async (request, response) => {
    response.setHeader('Access-Control-Allow-Origin', '*'); response.setHeader('Access-Control-Allow-Headers', '*');
@@ -58,14 +60,18 @@ try {
     response.writeHead(request.method === 'POST' ? 201 : 204); response.end(); return;
    }
    // The production IIS proxy rejects both literal and encoded plus signs.
-   if (/\+|%2b/i.test(request.url)) { response.writeHead(404); response.end(); return; }
+   if (/\+|%2b|\/web\.config(?:\/|$)/i.test(request.url)) { response.writeHead(404); response.end(); return; }
    const physical = decodeURIComponent(request.url.split('/users/')[1]);
    const p = physical.replace('/files/', '/');
    writes.push(p);
    if (hold && p.endsWith(hold)) { held = true; return; }
    assert.equal(request.headers['x-upsert'], 'false');
+   if (p.endsWith('/once-504.mht') && writes.filter(path => path === p).length === 1) {
+    response.writeHead(504); response.end('{}'); return;
+   }
    if (p.endsWith('/' + rejectName) || entries.has(p)) { response.writeHead(413); response.end('{}'); return; }
    const payload = Buffer.concat(chunks); payloads.set(p, payload); entries.set(p, { folder: false, size: payload.length });
+   if (p.endsWith('/saved-504.mht')) { response.writeHead(504); response.end('{}'); return; }
    if (p.endsWith('/ambiguous')) { response.destroy(); return; }
    response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({ Key: physical }));
   });
@@ -93,6 +99,7 @@ try {
    }
    if (url.pathname.endsWith('/rpc/create_user_file_folder')) {
     const p = body().p_path;
+    if (p === owner + '/Native folder/Empty') await folderPending;
     if (p.endsWith('/' + rejectName) || entries.has(p)) return route.fulfill({ status: 409, json: { message: 'Folder conflict' } });
     entries.set(p, { folder: true, size: 0 }); return route.fulfill({ json: null });
    }
@@ -102,6 +109,9 @@ try {
     const prefix = body().p_folder + '/';
     const children = [...entries].filter(([p]) => p.startsWith(prefix) && !p.slice(prefix.length).includes('/')).map(([p, item]) => ({ name: p.slice(prefix.length), id: item.folder ? null : p, metadata: { size: item.size }, updated_at: now }));
     return route.fulfill({ json: children.slice(body().p_offset ?? 0, (body().p_offset ?? 0) + (body().p_limit ?? 100)) });
+   }
+   if (url.pathname.includes('/rest/v1/user_file_metadata') && url.searchParams.has('object_path')) {
+    return route.fulfill({json:meta().filter(row=>'eq.'+row.object_path===url.searchParams.get('object_path'))});
    }
    if (url.pathname.endsWith('/rpc/file_manager_metadata') || url.pathname.includes('/rest/v1/user_file_metadata')) return route.fulfill({ json: meta() });
    if (url.pathname.endsWith('/rpc/file_manager_storage_bytes')) return route.fulfill({ json: [...entries.values()].reduce((sum, item) => sum + item.size, 0) });
@@ -188,6 +198,19 @@ try {
   await page.evaluate(() => { window.showDirectoryPicker = async () => ({ kind: 'directory', name: 'Native folder', async *values() { yield { kind: 'directory', name: 'Empty', async *values() {} }; } }); });
   await page.getByRole('button', { name: 'Add Folder', exact: true }).click();
   await dialog.getByText('Native folder/Empty', { exact: true }).waitFor();
+  await dialog.getByText('Creating folder…', { exact: true }).waitFor();
+  assert.equal(await dialog.getByRole('progressbar', { name: 'Preparing folders' }).getAttribute('aria-valuenow'), '50');
+  assert.ok(await dialog.evaluate(element => {
+   const style = getComputedStyle(element);
+   const ctx = document.createElement('canvas').getContext('2d');
+   ctx.fillStyle = style.backgroundColor;
+   ctx.fillRect(0, 0, 1, 1);
+   const alpha = ctx.getImageData(0, 0, 1, 1).data[3];
+   return style.backgroundImage === 'none' && alpha > 0 && alpha < 255 && element.scrollWidth <= innerWidth;
+  }), 'Upload backdrop should keep the File Manager visible');
+  assert.ok(await page.locator('.fm-card').first().isVisible());
+  if (process.env.CAPTURE_PROGRESS) await page.screenshot({ path: '.runtime/upload-' + width + '.png' });
+  releaseFolder();
   await dialog.locator('button:not(:disabled)').filter({ hasText: /^Done$/ }).waitFor();
   assert.ok(entries.get(owner + '/Native folder/Empty').folder);
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
@@ -222,6 +245,20 @@ try {
   assert.equal(await page.evaluate(() => window.requestedName), specialName);
   assert.equal(received.suggestedFilename().replace(/ +/g, ' '), specialName.replace(/ +/g, ' '));
   console.log('PASS '+engine+' '+width+'px: small plus-name upload and download with exact bytes');
+  const config = Buffer.alloc(168, 42);
+  await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles({ name: 'web.config', mimeType: 'text/plain', buffer: config });
+  await dialog.getByText(/Upload complete/).waitFor();
+  assert.ok(payloads.get(owner + '/Native folder/web.config')?.equals(config));
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.locator('.fm-card').filter({ hasText: 'web.config' }).getByRole('button', { name: /Actions for/ }).click();
+  const configDownload = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: 'Download', exact: true }).click();
+  const savedConfig = await configDownload;
+  assert.equal(savedConfig.suggestedFilename(), 'web.config');
+  const configParts = [];
+  for await (const chunk of await savedConfig.createReadStream()) configParts.push(chunk);
+  assert.ok(Buffer.concat(configParts).equals(config));
+  console.log('PASS '+engine+' '+width+'px: translucent upload backdrop, folder progress and web.config round trip');
   await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles({ name: 'large.bin', mimeType: 'application/octet-stream', buffer: large });
   await dialog.getByText('large.bin', { exact: true }).waitFor();
   await dialog.locator('button:not(:disabled)').filter({ hasText: /^Done$/ }).waitFor();
@@ -233,6 +270,7 @@ try {
    await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles(files);
    for (let i=0; !held && i<200; i++) await new Promise(resolve => setTimeout(resolve, 25));
    assert.ok(held, 'Active upload reached fixture');
+   await dialog.getByRole('progressbar', { name: 'Uploading files' }).waitFor();
    if (kind==='large') {
     await dialog.getByRole('button',{name:'Pause',exact:true}).click();
     held=false;
@@ -269,12 +307,53 @@ try {
   assert.equal(resumable.size,sessions);
   assert.ok(payloads.get(owner+'/Native folder/after-reload').equals(large));
   await dialog.getByRole('button',{name:'Done',exact:true}).click();
+  // Simulate denials without real antivirus software or unsafe files.
+  await page.evaluate(() => {
+   window.showDirectoryPicker = async () => ({
+    kind: 'directory', name: 'Read test',
+    async *values() {
+     for(let i=0;i<50;i++)yield { kind:'file', name:'blocked'+i+'.txt', getFile:async () => { throw new DOMException('Unavailable','NotReadableError'); } };
+     yield { kind:'file', name:'safe.txt', getFile:async () => new File(['available'],'safe.txt',{type:'text/plain'}) };
+    },
+   });
+  });
+  await page.getByRole('button', { name: 'Add Folder', exact: true }).click();
+  await dialog.getByText(/Incomplete/).waitFor();
+  await dialog.getByRole('alert').getByText(/50 unreadable files were skipped/).waitFor();
+  assert.ok(![...entries.keys()].some(path=>path.includes('Read test/blocked')));
+  assert.equal(payloads.get(owner+'/Native folder/Read test/safe.txt')?.toString(), 'available');
+  assert.equal(await dialog.getByRole('button', {name:'Retry failed files'}).count(), 0);
+  assert.match(await dialog.innerText(), /1\/51 files completed.*50 failed/);
+  assert.equal(await dialog.locator('p[title]').count(),50);
+  await dialog.getByRole('button',{name:'Next', exact:true}).click();
+  await dialog.getByText('Read test/safe.txt',{exact:true}).waitFor();
+  await dialog.getByRole('button',{name:'Done',exact:true}).click();
+  console.log('PASS '+engine+' '+width+'px: unreadable file skipped, sibling uploaded and warning retained');
   hold='skip-me'; held=false;
   await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles(['skip-me','after-skip'].map(name=>({name,mimeType:'text/plain',buffer:Buffer.from('test')})));
   await dialog.getByRole('button',{name:'Skip current file'}).click();
   await dialog.getByText(/1 skipped/).waitFor();
   await dialog.getByRole('button',{name:'Done',exact:true}).waitFor();
   assert.ok(entries.has(owner+'/Native folder/after-skip'));
+  await dialog.getByRole('button',{name:'Done',exact:true}).click();
+  await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles(['once-504.mht','saved-504.mht'].map(name=>({name,mimeType:'text/plain',buffer:Buffer.from('fixture')})));
+  await dialog.getByText(/Finished without replacing/).waitFor({timeout:20000});
+  assert.match(await dialog.innerText(), /1 retried after timeout/);
+  assert.equal(writes.filter(p=>p.endsWith('/once-504.mht')).length,2);
+  assert.equal(writes.filter(p=>p.endsWith('/saved-504.mht')).length,1);
+  await dialog.getByRole('button',{name:'Done',exact:true}).click();
+  console.log('PASS '+engine+' '+width+'px: one guarded 504 retry, no replay after confirmed save');
+  // Hold the response and advance the inactivity timer, never the user data.
+  await page.clock.install();
+  hold='stalled.txt'; held=false;
+  await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles(['stalled.txt','after-timeout.txt'].map(name=>({name,mimeType:'text/plain',buffer:Buffer.from('fixture')})));
+  for(let i=0;!held&&i<200;i++)await new Promise(resolve=>setTimeout(resolve,25));
+  assert.ok(held);
+  await page.clock.fastForward(121000);
+  await dialog.getByText(/No upload progress for two minutes/).waitFor({timeout:10000});
+  await dialog.getByText(/Incomplete/).waitFor();
+  assert.ok(entries.has(owner+'/Native folder/after-timeout.txt'));
+  console.log('PASS '+engine+' '+width+'px: stalled transfer failed individually, next file completed');
   assert.deepEqual(errors, []);
   console.log(`PASS ${engine} ${width}px: folder discovery, listing timeout recovery, mixed drop, empty folders, refresh, duplicates, quota errors, XHR and TUS cancellation, retry checksums and folder continuation`);
   await context.close();

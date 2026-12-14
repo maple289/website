@@ -1,5 +1,40 @@
 // Browser discovery is separate from storage: all methods produce one validated plan.
-export type UploadSource = { path: string; file?: File };
+export type UploadSource = { path: string; file?: File; unreadable?: true };
+export class UnreadableFileError extends Error {
+  constructor() { super('Your device could not read this file. Check file permissions and security alerts.'); }
+}
+
+// Browser file handles can disappear or stop responding between enumeration
+// and reading. Bound each read independently and respect Skip and Cancel.
+export async function readLocalFile<T>(read: () => Promise<T>, signal?: AbortSignal, timeout = 60000): Promise<T> {
+  signal?.throwIfAborted();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let abort: (() => void) | undefined;
+  try {
+    const limit = new Promise<never>((_, reject) => {
+      abort = () => reject(signal?.reason);
+      signal?.addEventListener('abort', abort, { once: true });
+      timer = setTimeout(() => reject(new UnreadableFileError()), timeout);
+    });
+    return await Promise.race([read(), limit]);
+  } catch {
+    signal?.throwIfAborted();
+    throw new UnreadableFileError();
+  } finally {
+    clearTimeout(timer);
+    if (abort) signal?.removeEventListener('abort', abort);
+  }
+}
+
+async function discoverFile(path: string, read: () => Promise<File>, signal?: AbortSignal): Promise<UploadSource> {
+  try {
+    const file = await readLocalFile(read, signal);
+    if (file) return { path, file };
+  } catch {
+    signal?.throwIfAborted();
+  }
+  return { path, unreadable: true };
+}
 export type UploadSelection = { items: UploadSource[]; notice?: string };
 type Entry = {
   name: string; isFile: boolean; isDirectory: boolean;
@@ -23,7 +58,7 @@ export function planUploads(sources: UploadSource[]): UploadSource[] {
   const entries = new Map<string, UploadSource>();
   const explicitPaths = new Set<string>();
   const directory = (path: string) => {
-    if (entries.get(path)?.file) throw new Error(`A file and folder have the same path: ${path}`);
+    if (entries.get(path)?.file || entries.get(path)?.unreadable) throw new Error(`A file and folder have the same path: ${path}`);
     entries.set(path, { path });
   };
   for (const source of sources) {
@@ -32,14 +67,14 @@ export function planUploads(sources: UploadSource[]): UploadSource[] {
     explicitPaths.add(source.path);
     const parts = source.path.split('/');
     for (let i = 1; i < parts.length; i++) directory(parts.slice(0, i).join('/'));
-    if (!source.file) directory(source.path);
+    if (!source.file && !source.unreadable) directory(source.path);
     else {
       if (entries.has(source.path)) throw new Error(`Duplicate upload path: ${source.path}`);
-      if (parts[parts.length - 1] !== source.file.name) throw new Error('File name does not match its upload path.');
+      if (source.file && parts[parts.length - 1] !== source.file.name) throw new Error('File name does not match its upload path.');
       entries.set(source.path, source);
     }
   }
-  return [...entries.values()].sort((a, b) => Number(!!a.file) - Number(!!b.file) || a.path.split('/').length - b.path.split('/').length);
+  return [...entries.values()].sort((a, b) => Number(!!a.file || !!a.unreadable) - Number(!!b.file || !!b.unreadable) || a.path.split('/').length - b.path.split('/').length);
 }
 
 export function selectFiles(files: FileList | File[], folder = false): UploadSelection {
@@ -59,7 +94,7 @@ export async function selectDirectory(handle: DirectoryHandle, signal?: AbortSig
     for await (const child of directory.values()) {
       signal?.throwIfAborted();
       if (child.kind === 'directory') await visit(child, `${path}/${child.name}`);
-      else items.push({ path: `${path}/${child.name}`, file: await child.getFile() });
+      else items.push(await discoverFile(`${path}/${child.name}`, () => child.getFile(), signal));
     }
   }
   await visit(handle, handle.name);
@@ -86,7 +121,7 @@ export async function selectDrop(data: DataTransfer, signal?: AbortSignal): Prom
         if (!children.length) break;
         for (const child of children) await visit(child, path + '/');
       }
-    } else if (entry.isFile) items.push({ path, file: await new Promise<File>((ok, fail) => entry.file(ok, fail)) });
+    } else if (entry.isFile) items.push(await discoverFile(path, () => new Promise<File>((ok, fail) => entry.file(ok, fail)), signal));
     else throw new Error(`Cannot identify dropped item: ${path}. Use Add files or Add Folder.`);
   }
   for (const item of dropped) {
@@ -102,11 +137,12 @@ export async function runUploadPlan(items: UploadSource[], perform: (item: Uploa
   for (const [index, item] of items.entries()) {
     signal?.throwIfAborted();
     try {
+      if (item.unreadable) throw new UnreadableFileError();
       if ([...blocked].some(path => item.path.startsWith(path + '/'))) throw new Error('Parent folder failed. Its contents were not uploaded.');
       await perform(item, index);
     } catch (cause) {
       signal?.throwIfAborted();
-      if (!item.file) blocked.add(item.path);
+      if (!item.file && !item.unreadable) blocked.add(item.path);
       failed(index, cause instanceof Error ? cause : new Error('Upload failed. Check the destination before retrying.'));
     }
   }

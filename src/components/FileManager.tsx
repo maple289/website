@@ -31,17 +31,28 @@ import { downloadFile, loadPublicFiles } from '@/lib/publicFiles';
 import { FileTree } from '@/components/FileTree';
 import { FileVideoThumbnail } from '@/components/FileVideoThumbnail';
 import { ancestorPaths, metadataColumns, loadFileChildren, fromMetadata, type FileEntry, type FileMetadata } from '@/lib/fileTree';
-import { fileListingError, listFileObjects, resolveFileLocation, uploadInventory } from '@/lib/fileStorage';
+import { fileListingError, listFileObjects, needsFixedFileUrl, resolveFileLocation, uploadInventory } from '@/lib/fileStorage';
 import { friendlyError } from '@/lib/operationErrors';
-import { selectFiles, selectDrop, selectDirectory, runUploadPlan, folderPickerNotice, type DirectoryHandle, type UploadSelection, type UploadSource } from '@/lib/folderUploads';
+import { selectFiles, selectDrop, selectDirectory, runUploadPlan, folderPickerNotice, UnreadableFileError, type DirectoryHandle, type UploadSelection } from '@/lib/folderUploads';
+import { createUploadBatch, type UploadItem, type UploadProgress } from '@/lib/uploadProgress';
 
 import { useFileNavigation } from '@/hooks/useFileNavigation';
 type Entry = FileEntry;
 type Metadata = FileMetadata;
-type UploadItem = UploadSource & { state: 'waiting' | 'uploading' | 'done' | 'error' | 'cancelled' | 'skipped' | 'omitted'; message?: string; progress?: number };
 type SearchRow = { object_path: string; name: string; location: string; is_folder: boolean; file_size: number; mime_type: string; updated_at: string; is_favorite: boolean };
 
 const SEARCH_PAGE_SIZE = 50;
+
+function uploadItemLabel(item: UploadItem) {
+  if (item.state === 'uploading' && !item.file) return 'Creating folder…';
+  const labels = {
+    error: `Failed: ${item.message}`,
+    uploading: item.message || (item.progress === 99 ? 'Finishing upload · waiting for confirmation' : `Uploading ${item.progress ?? 0}%`),
+    omitted: 'Skipped', skipped: 'Existing item kept · check contents',
+    done: 'Completed', cancelled: 'Cancelled', waiting: 'Waiting',
+  };
+  return labels[item.state] + (item.file ? ' · ' + formatSize(item.file.size) : item.unreadable ? '' : ' · Folder');
+}
 const formatSize = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KB` : bytes < 1073741824 ? `${(bytes / 1048576).toFixed(1)} MB` : `${(bytes / 1073741824).toFixed(2)} GB`;
 const dateLabel = (value: string) => value && !Number.isNaN(Date.parse(value)) ? new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
 const kindLabel = (entry: Entry) => fileCategoryLabels[fileCategory(entry)];
@@ -106,7 +117,19 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
   const [preview, setPreview] = useState<Entry | null>(null);
   useEffect(() => { setMenu(null); setDetails(null); setSelected([]); }, [authenticatedUser?.id]);
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [uploads, setUploads] = useState<UploadItem[]>([]);
+  const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
+  const [resultPage, setResultPage] = useState(0);
+  const uploads = uploadProgress?.rows ?? [];
+  const resultSize = 50;
+  const results = useMemo(() => {
+    if (!uploadProgress) return [];
+    const rows = uploadProgress.rows;
+    // Put failures first without changing the parent-first retry plan.
+    return uploadProgress.failed && !uploadProgress.remaining
+      ? [...rows.filter(item => item.state === 'error'), ...rows.filter(item => item.state !== 'error')]
+      : rows;
+  }, [uploadProgress]);
+  const visibleUploads = results.slice(resultPage * resultSize, (resultPage + 1) * resultSize);
   const [uploadDiscovering, setUploadDiscovering] = useState(false);
   const [uploadNotice, setUploadNotice] = useState('');
   const [uploadRunning, setUploadRunning] = useState(false);
@@ -267,7 +290,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
   // A deletion can publish many checkpoints. Keep the listing in place and
   // reconcile once at the end of the batch, including after partial failure.
   const refreshAfterWork = useCallback(() => {
-    if (!deleting.current) void load(true);
+    if (!deleting.current && !uploadingBatch.current) void load(true);
   }, [load]);
 
   const searchAllFiles = useCallback(async (offset = 0) => {
@@ -442,7 +465,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
   const latestLoad = useRef(load); latestLoad.current = load;
   const closeUploads = () => {
     if (uploadingBatch.current) return;
-    setUploadOpen(false); setUploads([]); setUploadNotice('');
+    setUploadOpen(false); setUploadProgress(null); setUploadNotice('');
   };
   const stopUpload = () => {
     const batch = uploadingBatch.current;
@@ -454,7 +477,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
     void requestDelete({
       title: 'Cancel all remaining uploads?',
       message: 'Are you sure you want to cancel all remaining uploads? Successfully uploaded files and folders will be preserved.',
-      details: `${uploads.filter(i => i.state === 'waiting' || i.state === 'uploading').length} remaining items. A request already sent may still finish.`,
+      details: uploadProgress ? `${uploadProgress.remaining} remaining items. A request already sent may still finish.` : 'A request already sent may still finish.',
       cancelLabel: 'Keep uploading', confirmLabel: 'Cancel all',
       onConfirm: async () => {
         if (uploadingBatch.current === batch) { setStopping(true); batch.abort(); }
@@ -485,15 +508,17 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
     const createdRoots = new Set(previous.filter(item => !item.file && item.state === 'done').map(item => item.path));
     setUploadOpen(true); setUploadRunning(true); setStopping(false);
     setUploadDiscovering(true); setUploadNotice('');
-    if (mode !== 'retry') setUploads([]);
+    setUploadProgress(null); setResultPage(0);
+    let batch: ReturnType<typeof createUploadBatch> | undefined;
     try {
       const selection = await discover(signal);
       signal.throwIfAborted();
       const chosen = selection.items;
       setUploadNotice(selection.notice ?? 'Existing names are never overwritten. A conflicting folder and its contents are skipped.');
       if (!chosen.length) return;
-      setUploads(chosen.map((item, index) => previous[index]?.state === 'done'
-        ? previous[index] : { path: item.path, file: item.file, state: 'waiting' }));
+      const plan = createUploadBatch(chosen, previous);
+      batch = plan;
+      setUploadProgress(plan.snapshot(true));
       const existing = new Set<string>();
       for (let page = 0; ; page += 1000) {
         const { data, error: listError } = await listFileObjects(destination.slice(0, -1), 1000, page, signal);
@@ -506,11 +531,10 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
       signal.throwIfAborted();
       setUploadDiscovering(false);
       await runUploadPlan(chosen, async ({ path: relativePath, file }, index) => {
-        const update = (patch: Partial<UploadItem>) => setUploads(current => {
-          const next = current.slice();
-          next[index] = { ...next[index], ...patch };
-          return next;
-        });
+        const update = (patch: Partial<UploadItem>) => {
+          plan.update(index, patch);
+          setUploadProgress(plan.snapshot(true));
+        };
         if (previous[index]?.state === 'done' && file) return;
         await queue.ready();
         const root = relativePath.split('/')[0];
@@ -540,46 +564,77 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
           if (folderError) throw new Error(friendlyError(folderError, 'Could not create the folder. Check storage space and permissions.'));
         } else {
           if (file.size > 10 * 1024 * 1024 * 1024) throw new Error('Files must be 10 GB or smaller.');
-          const progress = (value: number) => { if (!signal.aborted) update({ progress: Math.min(value, 99) }); };
+          const checkDestination = async () => {
+            const { data, error } = await supabase.from('user_file_metadata').select('object_path')
+              .eq('owner_id', user.id).eq('object_path', path).is('trashed_at', null).limit(1).abortSignal(AbortSignal.timeout(15000));
+            if (error || !Array.isArray(data)) return 'unknown';
+            if (data.some(row => row.object_path === path)) return 'present';
+            return data.length ? 'unknown' : 'absent';
+          };
           const active = new AbortController();
-          queue.current = active; setCanSkip(true);
+          let lastProgress = 0;
+          const progress = (value: number) => {
+            if (active.signal.aborted || queue.current !== active) return;
+            queue.heartbeat();
+            if (lastProgress !== value) update({ progress: Math.min(value, 99) });
+            lastProgress = value;
+          };
+          queue.current = active; queue.heartbeat(); setCanSkip(true);
           try {
-            // IIS rejects even percent-encoded "+" in a URL path. TUS sends
-            // the exact storage key in metadata, including for small files.
-            if (file.size > 6 * 1024 * 1024 || location.path.includes('+')) {
+            if (file.size > 6 * 1024 * 1024 || needsFixedFileUrl(location.path)) {
               await uploadResumableFile(file, location.bucket, location.path, progress, queue);
             } else {
-              const { error: uploadError } = await uploadObject(location.bucket, location.path, file, file.type || 'application/octet-stream', progress, active.signal);
+              const send = () => uploadObject(location.bucket, location.path, file, file.type || 'application/octet-stream', progress, active.signal);
+              let { error: uploadError } = await send();
+              if (uploadError?.status === 504 && !active.signal.aborted) {
+                // The gateway can time out after Storage committed the object.
+                // Retry once only after a successful check. Both POSTs forbid overwrite.
+                update({ message: 'Server timeout · checking destination…' });
+                await new Promise(resolve => setTimeout(resolve, 2500));
+                await queue.ready();
+                const saved = await checkDestination();
+                if (saved === 'present') { update({ state: 'skipped' }); return; }
+                if (saved === 'absent') {
+                  await queue.ready();
+                  lastProgress = 0;
+                  update({ message: undefined, progress: 0, retried: true });
+                  uploadError = (await send()).error;
+                }
+              }
               if (uploadError) throw new Error(uploadError.message);
             }
           } catch (error) {
-            if (signal.reason === 'leaving') throw error;
+            // A local read failure during hashing precedes any upload request.
+            if (signal.reason === 'leaving' || error instanceof UnreadableFileError) throw error;
+            queue.finishFile(); setCanSkip(false);
             // A lost response (even after abort) may hide a successful commit.
             // Do not claim success from path or size alone.
-            const { data } = await supabase.from('user_file_metadata').select('object_path')
-              .eq('owner_id', user.id).eq('object_path', path).is('trashed_at', null).limit(1);
-            if (data?.some(row => row.object_path === path)) { update({ state: 'skipped' }); return; }
+            if (await checkDestination() === 'present') { update({ state: 'skipped' }); return; }
+            if (active.signal.reason?.name === 'TimeoutError') throw new Error('No upload progress for two minutes. Check the destination, connection and local security alerts.');
             if (active.signal.aborted && !signal.aborted) { update({ state: 'omitted', progress: 0 }); return; }
             throw error;
-          } finally { queue.current = undefined; setCanSkip(false); }
+          } finally { queue.finishFile(); setCanSkip(false); }
           recordFileEvent({ path }, 'upload');
         }
         update({ state: 'done', progress: 100 });
-      }, (index, cause) => setUploads(current => current.map((item, i) => i === index ? { ...item, state: 'error', message: friendlyError(cause, 'Upload interrupted. Check the destination and retry.') } : item)), signal);
+      }, (index, cause) => {
+        plan.update(index, { state: 'error', ...(cause instanceof UnreadableFileError && { unreadable: true }), message: friendlyError(cause, 'Upload interrupted. Check the destination and retry.') });
+        setUploadProgress(plan.snapshot(true));
+      }, signal);
     } catch (cause) {
       if (uploadingBatch.current !== controller) return;
       const message = signal.aborted ? 'Upload cancelled. Completed items were kept. Check the destination before retrying.'
         : friendlyError(cause, 'Upload discovery failed. Check the destination before retrying.');
       setUploadNotice(message);
-      setUploads(current => current.map(item => item.state === 'waiting' || item.state === 'uploading'
-        ? { ...item, state: signal.aborted ? 'cancelled' : 'error', message, progress: 0 } : item));
+      batch?.stop(signal.aborted ? 'cancelled' : 'error', message);
     } finally {
       if (uploadingBatch.current === controller) {
         uploadingBatch.current = null;
         uploadQueue.current = null;
+        if (batch) setUploadProgress(batch.snapshot(false));
         setPaused(false);
         setUploadRunning(false); setUploadDiscovering(false); setStopping(false);
-        if (signal.reason !== 'leaving') await latestLoad.current();
+        if (signal.reason !== 'leaving') await latestLoad.current(true);
       }
     }
   };
@@ -931,7 +986,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
                   title={isSearching ? 'Clear search to paste into the current folder' : clipboard ? `Paste "${clipboard.entry.name}" into ${folder || 'My Files'}` : 'Copy a file or folder first, then paste it here'}
                   className="fluent-button fluent-primary fm-paste-button"><ClipboardPaste size={20} aria-hidden="true" /><span>Paste</span></button>}
                 <button onClick={() => setDialog({ kind: 'folder', value: '' })} disabled={busy} className="fluent-button fluent-secondary" title="New folder"><FolderPlus size={18} aria-hidden="true" /><span>New folder</span></button>
-                <button onClick={() => { if (uploadingBatch.current) return; setUploads([]); setUploadNotice(''); setUploadOpen(true); }} disabled={busy} className="fluent-button fluent-primary"><Upload size={18} aria-hidden="true" />Upload</button>
+              <button onClick={() => { if (uploadingBatch.current) return; setUploadProgress(null); setUploadNotice(''); setUploadOpen(true); }} disabled={busy} className="fluent-button fluent-primary"><Upload size={18} aria-hidden="true" />Upload</button>
               </>}
             </div>}
           </div>
@@ -1003,7 +1058,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
         </form>
       </TaskModal>}
 
-      {uploadOpen && <TaskModal aria-label="Upload files" className="fixed inset-0 z-80 flex items-center justify-center bg-slate-950/50 p-4">
+      {uploadOpen && <TaskModal aria-label="Upload files" className="fm-upload-overlay fixed inset-0 z-80 flex items-center justify-center bg-slate-950/50 p-4">
         <div onDragOver={event => event.preventDefault()} onDrop={event => {
           event.preventDefault();
           if (!guest && !uploadRunning) uploadDrop(event.dataTransfer);
@@ -1029,21 +1084,41 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
               <p className="mt-2 text-xs text-slate-500">Reselect the original files or continue with the same folder. Matching large uploads resume when the session is available. Existing files are kept. New files in shared folders are visible to recipients.</p>
             </>}
             <p role="status" className="mt-3 text-sm text-slate-600">{stopping ? 'Stopping upload…' : uploadDiscovering ? 'Checking files and folders…' : uploadNotice}</p>
-            {uploads.length > 0 && <p role="status" className="mt-3 text-sm text-slate-600">{uploadSummary(uploads, uploadRunning)}</p>}
+            {uploadProgress && <div className="mt-3 space-y-2 rounded-xl bg-blue-50 p-3 text-sm text-slate-800">
+              {uploadRunning && !uploadDiscovering && <>
+                <div className="flex justify-between gap-2 font-semibold">
+                  <span>{uploadProgress.stage}</span>
+                  <span className="tabular-nums text-blue-700">{uploadProgress.percent}%</span>
+                </div>
+                <div role="progressbar" aria-label={uploadProgress.stage} aria-valuenow={uploadProgress.percent}
+                  aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded-full bg-blue-100">
+                  <div className="h-full rounded-full bg-blue-600 motion-safe:transition-[width]" style={{ width: `${uploadProgress.percent}%` }} />
+                </div>
+              </>}
+              <p role="status" className="text-slate-600">{uploadProgress.summary}</p>
+            </div>}
+            {!!uploadProgress?.unreadable && <p role="alert" className="mt-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+              {uploadProgress.unreadable === 1 ? 'One unreadable file was skipped.' : `${uploadProgress.unreadable} unreadable files were skipped.`} Check device security alerts and permissions. {uploadRunning ? 'The rest of the queue can continue.' : 'Re-select accessible files to upload them.'}
+            </p>}
             <input ref={uploadFolderInput} type="file" {...{ webkitdirectory: '' }} multiple className="hidden" aria-label="Select folder for upload" onChange={chooseFolderFiles} />
             <input ref={uploadInput} type="file" multiple className="hidden" onChange={event => { if (event.target.files) void uploadFiles(event.target.files); event.target.value = ''; }} />
-            {uploads.length > 0 && <div className="mt-5 max-h-52 space-y-2 overflow-y-auto">
-              {(uploadRunning ? uploads.filter(item => item.state === 'uploading' || item.state === 'error').slice(-10) : uploads).map(item =>
+            {uploads.length > resultSize && <div className="mt-3 flex items-center justify-between text-sm">
+              <button className="fluent-button fluent-secondary" disabled={!resultPage} onClick={() => setResultPage(page => page - 1)}>Previous</button>
+              <span>{resultPage + 1} / {Math.ceil(uploads.length / resultSize)}</span>
+              <button className="fluent-button fluent-secondary" disabled={(resultPage + 1) * resultSize >= uploads.length} onClick={() => setResultPage(page => page + 1)}>Next</button>
+            </div>}
+            {visibleUploads.length > 0 && <div key={resultPage} className="mt-5 max-h-52 space-y-2 overflow-y-auto">
+              {visibleUploads.map(item =>
                 <div key={item.path} className="rounded-xl border border-slate-100 px-3 py-2.5">
                   <div className="flex items-center gap-3">
-                    <FileTypeIcon entry={{ name: item.path, mimeType: item.file?.type ?? '', isFolder: !item.file }} size={22} />
+                    <FileTypeIcon entry={{ name: item.path, mimeType: item.file?.type ?? '', isFolder: !item.file && !item.unreadable }} size={22} />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-slate-800" title={item.path}>{item.path}</p>
-                      <p className="text-xs text-slate-500">{item.state === 'error' ? `Failed: ${item.message}` : item.state === 'uploading' ? `Uploading ${item.progress ?? 0}%` : item.state === 'omitted' ? 'Skipped' : item.state === 'skipped' ? 'Existing item kept · check contents' : item.state === 'done' ? 'Completed' : item.state === 'cancelled' ? 'Cancelled' : 'Waiting'} · {item.file ? formatSize(item.file.size) : 'Folder'}</p>
+                      <p className={`text-sm font-medium text-slate-800 ${item.state === 'error' ? 'wrap-anywhere' : 'truncate'}`} title={item.path}>{item.path}</p>
+                      <p className="text-xs text-slate-500">{uploadItemLabel(item)}</p>
                     </div>
                     {item.state === 'uploading' ? <LoaderCircle className="animate-spin text-blue-600" size={18} /> : item.state === 'done' ? <Check className="text-emerald-500" size={18} /> : item.state === 'error' ? <X className="text-rose-500" size={18} /> : null}
                   </div>
-                  {item.state === 'uploading' && <div className="ml-8 mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-blue-600 transition-all" style={{ width: `${item.progress ?? 0}%` }} /></div>}
+                  {item.file && item.state === 'uploading' && <div className="ml-8 mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-blue-600 transition-all" style={{ width: `${item.progress ?? 0}%` }} /></div>}
                 </div>)}
             </div>}
           </div>
@@ -1059,7 +1134,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
               <button className="fluent-button fluent-secondary" disabled={!canSkip || stopping} onClick={() => { uploadQueue.current?.skip(); setPaused(false); }}>Skip current file</button>
               <button onClick={stopUpload} disabled={stopping} className="fluent-button fluent-secondary">Cancel all</button>
             </> : <>
-              {uploads.some(item => item.state === 'cancelled' || item.state === 'error' || item.state === 'omitted') &&
+              {uploads.some(item => !item.unreadable && (item.state === 'cancelled' || item.state === 'error' || item.state === 'omitted')) &&
                 <button onClick={() => void startUpload(() => ({ items: uploads }), 'retry')} className="fluent-button fluent-secondary">{uploads.some(i => i.state === 'cancelled' || i.state === 'omitted') ? 'Retry unfinished' : 'Retry failed files'}</button>}
               <button onClick={closeUploads} className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">{uploads.length || uploadNotice ? 'Done' : 'Close'}</button>
             </>}
@@ -1071,36 +1146,6 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
     </div>
     </FileDropArea>
   );
-}
-
-function uploadSummary(items: UploadItem[], running: boolean) {
-  let bytes = 0, transferred = 0, waiting = 0, omitted = 0;
-  let files = 0, uploaded = 0, folders = 0, failed = 0, cancelled = 0, skipped = 0, progress = 0;
-  for (const item of items) {
-    if (item.file) {
-      files++;
-      if (item.state === 'waiting') waiting++;
-      if (item.state === 'omitted') omitted++;
-      if (item.state !== 'skipped') bytes += item.file.size;
-      transferred += item.file.size * (item.state === 'done' ? 1 : item.state === 'uploading' ? (item.progress ?? 0) / 100 : 0);
-    }
-    if (item.state === 'done') {
-      if (item.file) uploaded++;
-      else folders++;
-    } else if (item.state === 'skipped') skipped++;
-    else if (item.state === 'error') failed++;
-    else if (item.state === 'cancelled') cancelled++;
-    if (item.state === 'uploading') progress += item.progress ?? 0;
-  }
-  const percent = bytes ? Math.floor(100 * transferred / bytes) : Math.floor(((uploaded + folders + skipped) * 100 + progress) / items.length);
-  const status = [`${uploaded}/${files} files completed`, `${folders}/${items.length - files} folders created`, `${failed} failed`];
-  if (waiting) status.push(`${waiting} waiting`);
-  if (omitted) status.push(`${omitted} skipped`);
-  if (skipped) status.push(`${skipped} existing items kept`);
-  if (cancelled) status.push(`${cancelled} cancelled`);
-  status.push(`${percent}%`);
-  if (!running) status.push(failed || cancelled || omitted ? 'Incomplete — check the destination before retrying.' : skipped ? 'Finished without replacing existing items.' : 'Upload complete');
-  return status.join(' · ');
 }
 
 function EmptyState({ icon, title, subtitle }: { icon: React.ReactNode; title: string; subtitle: string }) {

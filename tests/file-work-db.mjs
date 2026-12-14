@@ -172,6 +172,7 @@ await apply('20261214020000_verified_file_deletions');
  console.log('PASS repeated evidence, grace, disabled cleanup, admin authorization, changed references and auditable skip');
  await db.exec("ALTER TABLE public.profiles ADD COLUMN role text DEFAULT 'user'; UPDATE public.profiles SET role='admin' WHERE email='two@test.invalid'");
  await apply('20261214070000_schedule_file_work');
+ await apply('20261214080000_split_long_encoded_file_names');
  await login(other);
  await assert.rejects(one('configure_receipt_automation(true)'),/disabled/);
  await admin('settings',{...dashboard.service,scan_hour:0});
@@ -190,7 +191,15 @@ await apply('20261214020000_verified_file_deletions');
  const folder=owner+'/Nested';
  await one('create_user_file_folder($1)',[folder]);
  await one('create_user_file_folder($1)',[folder+'/Empty']);
- await root(); await query("INSERT INTO storage.objects(bucket_id,name) SELECT 'users',$1||idx FROM generate_series(1,3) idx",[owner+'/files/Nested/child']);
+ const longName='[Article] '+ 'x'.repeat(122) + '.mht';
+ const longPath=folder+'/'+longName;
+ const {path:longKey}=await one('resolve_user_file_location($1,true)',[longPath]);
+ assert.ok(longKey.includes('-/') && longKey.split('/').every(s=>s.length<=255));
+ await query("INSERT INTO storage.objects(bucket_id,name) VALUES('users',$1)",[longKey]);
+ assert.equal((await one('resolve_user_file_location($1,false)',[longPath])).path,longKey);
+ await login(other);
+ await assert.rejects(one('resolve_user_file_location($1,false)',[longPath]), /unavailable/i);
+ await root(); await query("INSERT INTO storage.objects(bucket_id,name) SELECT 'users',$1||idx FROM generate_series(1,2) idx",[owner+'/files/Nested/child']);
  for(const copy of [true,false]){
    await login();
    const dst=folder+(copy?'Copy':'Move'),key=randomUUID();
@@ -214,6 +223,9 @@ await apply('20261214020000_verified_file_deletions');
      await step('commit',created,digest);
    }
    assert.ok((await step()).metadata);assert.ok((await step()).completed);
+   await login();
+   assert.ok((await one('resolve_user_file_location($1,false)',[dst+'/'+longName])).path.includes('-/'));
+   assert.ok((await query('SELECT name FROM file_manager_objects($1)', [dst])).some(row=>row.name===longName));
    await root();
    assert.equal(await one('(SELECT count(*)::int FROM user_file_metadata WHERE starts_with(object_path,$1))',[dst+'/']),4);
  }
@@ -224,6 +236,7 @@ await apply('20261214020000_verified_file_deletions');
  const tree=await one('claim_file_work()');
  const items=await one('file_deletion_batch($1,$2)',[tree.id,tree.lease]);
  assert.equal(items.length,3);
+ assert.ok(items.some(item=>item.name.includes('-/')));
  // Only verified storage removals advance the count displayed by File Manager.
  await query('DELETE FROM storage.objects WHERE id=$1',[items[0].object_id]);
  const remaining=await one('file_deletion_batch($1,$2,$3)',[tree.id,tree.lease,[items[0].object_id]]);

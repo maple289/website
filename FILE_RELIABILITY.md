@@ -1,5 +1,30 @@
 # File operations and storage integrity
 
+## Folder upload progress and recovery
+
+The File Manager keeps the listing visible behind the upload dialog. Preparing
+folders counts processed folder entries, including existing destinations. The
+file stage tracks bytes, with item counts for zero-byte batches. Only confirmed
+results count as saved. Failed items appear first in the paged results.
+
+The browser skips a file when it cannot obtain the file handle or read a
+resumable upload chunk within 60 seconds. Review device permissions and security
+alerts. The browser cannot determine whether antivirus quarantined the file.
+Unreadable handles require fresh selection. Directory enumeration errors still
+stop discovery because the browser cannot report the missing contents.
+
+During transfers, two minutes without progress triggers a check for a committed
+object. A deliberate pause suspends the inactivity timer. A standard upload
+that receives HTTP 504 gets one automatic retry only after the owner's catalog
+confirms the destination is absent. Overwriting stays disabled. Unknown outcomes
+are reported to the user. For a cancelled upload, reopen the original parent
+directory and use Upload → Continue folder upload with the original folder.
+Existing files are compared by path and size, without a content hash comparison.
+
+The authenticated upload and download routes carry keys containing a plus sign
+or a web.config segment outside the public URL. Keep IIS request filtering enabled.
+See FILE_UNICODE_NAMES.md for the separate storage component limit.
+
 ## Findings before implementation
 
 Graphify and source review, 13 December 2026, baseline 2a6d673.
