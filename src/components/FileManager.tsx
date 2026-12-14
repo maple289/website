@@ -33,7 +33,7 @@ import { FileVideoThumbnail } from '@/components/FileVideoThumbnail';
 import { ancestorPaths, metadataColumns, loadFileChildren, fromMetadata, type FileEntry, type FileMetadata } from '@/lib/fileTree';
 import { fileListingError, listFileObjects, needsFixedFileUrl, resolveFileLocation, uploadInventory } from '@/lib/fileStorage';
 import { friendlyError } from '@/lib/operationErrors';
-import { selectFiles, selectDrop, selectDirectory, runUploadPlan, folderPickerNotice, UnreadableFileError, type DirectoryHandle, type UploadSelection } from '@/lib/folderUploads';
+import { selectFiles, selectDrop, selectDirectory, runUploadPlan, folderPickerNotice, FolderReadTimeout, UnreadableFileError, type DirectoryHandle, type UploadSelection } from '@/lib/folderUploads';
 import { createUploadBatch, type UploadItem, type UploadProgress } from '@/lib/uploadProgress';
 
 import { useFileNavigation } from '@/hooks/useFileNavigation';
@@ -623,8 +623,9 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
       }, signal);
     } catch (cause) {
       if (uploadingBatch.current !== controller) return;
-      const message = signal.aborted ? 'Upload cancelled. Completed items were kept. Check the destination before retrying.'
-        : friendlyError(cause, 'Upload discovery failed. Check the destination before retrying.');
+      const message = signal.aborted
+        ? batch ? 'Upload cancelled. Completed items were kept. Check the destination before retrying.' : 'Folder scan cancelled. Nothing was uploaded.'
+        : cause instanceof FolderReadTimeout ? cause.message : friendlyError(cause, 'Upload discovery failed. Check the destination before retrying.');
       setUploadNotice(message);
       batch?.stop(signal.aborted ? 'cancelled' : 'error', message);
     } finally {
@@ -634,7 +635,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
         if (batch) setUploadProgress(batch.snapshot(false));
         setPaused(false);
         setUploadRunning(false); setUploadDiscovering(false); setStopping(false);
-        if (signal.reason !== 'leaving') await latestLoad.current(true);
+        if (batch && signal.reason !== 'leaving') await latestLoad.current(true);
       }
     }
   };

@@ -354,6 +354,83 @@ try {
   await dialog.getByText(/Incomplete/).waitFor();
   assert.ok(entries.has(owner+'/Native folder/after-timeout.txt'));
   console.log('PASS '+engine+' '+width+'px: stalled transfer failed individually, next file completed');
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  hold = '';
+  // Both APIs return a partial result, then stop answering. Control their
+  // callbacks independently of the upload server and the running clock.
+  for (const mode of ['drop', 'picker']) {
+   const beginScan = async () => {
+    await page.locator('.fm-drop-area').evaluate((element, mode) => {
+     window.scanReads = 0;
+     window.lateVisits = 0;
+     const name = 'Stuck ' + mode;
+     const late = { kind: 'file', name: 'late.txt', isFile: true, isDirectory: false,
+      file() { window.lateVisits++; }, getFile() { window.lateVisits++; } };
+     if (mode === 'picker') {
+      window.showDirectoryPicker = async () => ({ kind: 'directory', name, async *values() {
+       await new Promise(resolve => { window.releaseFirst = resolve; window.scanReads++; });
+       yield { kind: 'file', name: 'first.txt', getFile: async () => new File(['partial'], 'first.txt') };
+       await new Promise(resolve => { window.releaseLate = resolve; window.scanReads++; });
+       yield late;
+      } });
+     } else {
+      const entry = { name, isDirectory: true, isFile: false, createReader: () => ({
+       readEntries(ok) {
+        if (++window.scanReads === 1) {
+         window.releaseFirst = () => ok([{ name: 'first.txt', isFile: true, isDirectory: false, file: cb => cb(new File(['partial'], 'first.txt')) }]);
+        } else window.releaseLate = () => ok([late]);
+       },
+      }) };
+      const dataTransfer = { types: ['Files'], items: [{ kind: 'file', webkitGetAsEntry: () => entry, getAsFile: () => null }] };
+      const event = new Event('drop', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+      element.dispatchEvent(event);
+     }
+    }, mode);
+    if (mode === 'picker') await page.getByRole('button', { name: 'Add Folder', exact: true }).click();
+    await dialog.getByText('Checking files and folders…').waitFor();
+    await page.waitForFunction(() => window.scanReads === 1);
+    await page.clock.fastForward(40000);
+    await page.evaluate(() => window.releaseFirst());
+    await page.waitForFunction(() => window.scanReads === 2);
+    // More than a minute overall, less than a minute for each read.
+    await page.clock.fastForward(30000);
+    assert.ok(await dialog.getByText('Checking files and folders…').isVisible());
+   };
+   const existing = [...entries.keys()];
+   const previousWrites = writes.length;
+   await beginScan();
+   await dialog.getByRole('button', { name: 'Cancel all' }).click();
+   await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel all', exact: true }).click();
+   await dialog.getByText(/Folder scan cancelled/).waitFor({ timeout: 3000 });
+   assert.deepEqual([...entries.keys()], existing);
+   // Hold the second upload open while the old browser callback arrives.
+   let resume;
+   const gate = new Promise(resolve => { resume = resolve; });
+   await page.route('**/rpc/resolve_user_file_location', async route => { await gate; await route.fallback(); }, { times: 1 });
+   const fresh = 'fresh-' + mode + '.txt';
+   await dialog.locator('input[type=file]:not([webkitdirectory])').setInputFiles({ name: fresh, mimeType: 'text/plain', buffer: Buffer.from('new batch') });
+   await dialog.getByText(fresh, { exact: true }).waitFor();
+   await page.evaluate(() => window.releaseLate());
+   await page.clock.fastForward(61000);
+   assert.equal(await page.evaluate(() => window.lateVisits), 0);
+   assert.ok(await dialog.getByText(fresh, { exact: true }).isVisible());
+   assert.ok(await dialog.getByRole('button', { name: 'Cancel all' }).isEnabled());
+   resume();
+   await dialog.getByText(/Upload complete/).waitFor();
+   assert.deepEqual(writes.slice(previousWrites), [owner + '/Native folder/' + fresh]);
+   assert.deepEqual([...entries.keys()], [...existing, owner + '/Native folder/' + fresh]);
+   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+   await beginScan();
+   await page.clock.fastForward(31000);
+   await dialog.getByText(new RegExp('Timed out reading folder .*Stuck ' + mode)).waitFor({ timeout: 3000 });
+   await page.evaluate(() => window.releaseLate());
+   assert.equal(await dialog.getByText(/Upload complete/).count(), 0);
+   assert.deepEqual([...entries.keys()], [...existing, owner + '/Native folder/' + fresh]);
+   assert.equal(writes.length, previousWrites + 1);
+   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+   console.log('PASS '+engine+' '+width+'px: '+mode+' per-read timeout, Cancel all, immediate reuse and stale callback isolation');
+  }
   assert.deepEqual(errors, []);
   console.log(`PASS ${engine} ${width}px: folder discovery, listing timeout recovery, mixed drop, empty folders, refresh, duplicates, quota errors, XHR and TUS cancellation, retry checksums and folder continuation`);
   await context.close();

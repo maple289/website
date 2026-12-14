@@ -13,6 +13,12 @@ alerts. The browser cannot determine whether antivirus quarantined the file.
 Unreadable handles require fresh selection. Directory enumeration errors still
 stop discovery because the browser cannot report the missing contents.
 
+Folder discovery allows 60 seconds for each readEntries batch or each
+directory iterator step. Each new read starts its own timer. A timeout
+identifies the affected folder and discards the partial list before any
+upload starts. Confirming Cancel all releases the dialog immediately during
+discovery. Late browser responses cannot affect the next upload.
+
 During transfers, two minutes without progress triggers a check for a committed
 object. A deliberate pause suspends the inactivity timer. A standard upload
 that receives HTTP 504 gets one automatic retry only after the owner's catalog

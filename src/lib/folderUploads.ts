@@ -4,9 +4,13 @@ export class UnreadableFileError extends Error {
   constructor() { super('Your device could not read this file. Check file permissions and security alerts.'); }
 }
 
-// Browser file handles can disappear or stop responding between enumeration
-// and reading. Bound each read independently and respect Skip and Cancel.
-export async function readLocalFile<T>(read: () => Promise<T>, signal?: AbortSignal, timeout = 60000): Promise<T> {
+export class FolderReadTimeout extends Error {
+  constructor(folder: string) { super(`Timed out reading folder “${folder}”. Nothing was uploaded. Please try again.`); }
+}
+
+// Browser directory APIs don't accept AbortSignal. Only the winning read can
+// advance traversal. Each call owns its timer and abort listener.
+async function waitForRead<T>(read: () => Promise<T>, signal: AbortSignal | undefined, timeout: number, timeoutError: () => Error): Promise<T> {
   signal?.throwIfAborted();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let abort: (() => void) | undefined;
@@ -14,15 +18,23 @@ export async function readLocalFile<T>(read: () => Promise<T>, signal?: AbortSig
     const limit = new Promise<never>((_, reject) => {
       abort = () => reject(signal?.reason);
       signal?.addEventListener('abort', abort, { once: true });
-      timer = setTimeout(() => reject(new UnreadableFileError()), timeout);
+      timer = setTimeout(() => reject(timeoutError()), timeout);
     });
-    return await Promise.race([read(), limit]);
-  } catch {
+    const result = await Promise.race([read(), limit]);
     signal?.throwIfAborted();
-    throw new UnreadableFileError();
+    return result;
   } finally {
     clearTimeout(timer);
     if (abort) signal?.removeEventListener('abort', abort);
+  }
+}
+
+export async function readLocalFile<T>(read: () => Promise<T>, signal?: AbortSignal, timeout = 60000): Promise<T> {
+  try {
+    return await waitForRead(read, signal, timeout, () => new UnreadableFileError());
+  } catch {
+    signal?.throwIfAborted();
+    throw new UnreadableFileError();
   }
 }
 
@@ -86,24 +98,35 @@ export function selectFiles(files: FileList | File[], folder = false): UploadSel
   return { items: planUploads(items), notice: folder ? folderPickerNotice : undefined };
 }
 
-export async function selectDirectory(handle: DirectoryHandle, signal?: AbortSignal): Promise<UploadSelection> {
+export async function selectDirectory(handle: DirectoryHandle, signal?: AbortSignal, readTimeout = 60000): Promise<UploadSelection> {
   const items: UploadSource[] = [];
   async function visit(directory: DirectoryHandle, path: string): Promise<void> {
     signal?.throwIfAborted();
     validateUploadPath(path); items.push({ path });
-    for await (const child of directory.values()) {
-      signal?.throwIfAborted();
-      if (child.kind === 'directory') await visit(child, `${path}/${child.name}`);
-      else items.push(await discoverFile(`${path}/${child.name}`, () => child.getFile(), signal));
+    const iterator = directory.values()[Symbol.asyncIterator]();
+    try {
+      for (;;) {
+        const next = await waitForRead(() => iterator.next(), signal, readTimeout, () => new FolderReadTimeout(directory.name));
+        if (next.done) break;
+        const child = next.value;
+        if (child.kind === 'directory') await visit(child, `${path}/${child.name}`);
+        else items.push(await discoverFile(`${path}/${child.name}`, () => child.getFile(), signal));
+      }
+    } catch (error) {
+      // return() may itself wait for a stuck next(). Never block cancellation on it.
+      void Promise.resolve().then(() => iterator.return?.()).catch(() => {});
+      throw error;
     }
   }
   await visit(handle, handle.name);
+  signal?.throwIfAborted();
   return { items: planUploads(items) };
 }
 
 // Capture entries while the drop event's data store is readable, BEFORE awaiting.
 // Directory readers return batches (often 100 entries); read until the empty batch.
-export async function selectDrop(data: DataTransfer, signal?: AbortSignal): Promise<UploadSelection> {
+export async function selectDrop(data: DataTransfer, signal?: AbortSignal, readTimeout = 60000): Promise<UploadSelection> {
+  signal?.throwIfAborted();
   const dropped = Array.from(data.items).filter(item => item.kind === 'file').map(item => ({
     entry: item.webkitGetAsEntry?.() as Entry | null, file: item.getAsFile(), type: item.type,
   }));
@@ -116,8 +139,10 @@ export async function selectDrop(data: DataTransfer, signal?: AbortSignal): Prom
       items.push({ path });
       const reader = entry.createReader();
       for (;;) {
-        signal?.throwIfAborted();
-        const children = await new Promise<Entry[]>((ok, fail) => reader.readEntries(ok, fail));
+        const children = await waitForRead(
+          () => new Promise<Entry[]>((ok, fail) => reader.readEntries(ok, fail)),
+          signal, readTimeout, () => new FolderReadTimeout(entry.name),
+        );
         if (!children.length) break;
         for (const child of children) await visit(child, path + '/');
       }
@@ -125,10 +150,12 @@ export async function selectDrop(data: DataTransfer, signal?: AbortSignal): Prom
     else throw new Error(`Cannot identify dropped item: ${path}. Use Add files or Add Folder.`);
   }
   for (const item of dropped) {
+    signal?.throwIfAborted();
     if (item.entry) await visit(item.entry);
     else if (item.file && item.type) items.push({ path: item.file.name, file: item.file });
     else throw new Error('This browser cannot identify dropped directories or untyped files safely. Use Add files or Add Folder.');
   }
+  signal?.throwIfAborted();
   return { items: planUploads(items) };
 }
 

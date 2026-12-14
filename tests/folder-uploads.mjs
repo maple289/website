@@ -20,9 +20,10 @@ assert.equal(items.filter(item => item.file).length, 4);
 assert.ok(items.find(item => item.path === 'qBittorrentPortable/Data/Empty' && !item.file));
 assert.ok(items.find(item => item.path === 'qBittorrentPortable/App/no-extension' && item.file));
 assert.equal(items[0].file, undefined);
+const beforeLarge = reads;
 const large = await selectDrop(drop([directory('Large', Array.from({ length: 251 }, (_, i) => entryFile('f' + i)))]));
 assert.equal(large.items.length, 252, 'Drain every readEntries batch');
-assert.ok(reads >= 4);
+assert.equal(reads - beforeLarge, 4, 'Three batches and the empty end-of-directory response');
 const picked = selectFiles([file('README', 'Root folder/Deep/README'), file('文.txt', 'Root folder/文.txt')], true);
 assert.deepEqual(picked.items.filter(item => !item.file).map(item => item.path), ['Root folder', 'Root folder/Deep']);
 assert.match(picked.notice, /Empty folders are not included/);
@@ -39,6 +40,53 @@ let captured = 0;
 await selectDrop({ items: [tree, entryFile('later')].map(entry => ({ kind: 'file', webkitGetAsEntry: () => { captured++; return entry; }, getAsFile: () => null })) });
 assert.equal(captured, 2);
 const handle = (name, children = []) => ({ name, kind: 'directory', async *values() { yield* children; } });
+// Resolve one batch before stalling. Neither API may publish the partial plan.
+for (const api of ['readEntries', 'iterator.next']) {
+  for (const outcome of ['abort', 'timeout']) {
+    const controller = new AbortController();
+    let stalled, release, reads = 0, visits = 0, closed = 0;
+    const started = new Promise(resolve => { stalled = resolve; });
+    const lateFile = {
+      ...entryFile('late.txt'), kind: 'file',
+      file() { visits++; }, async getFile() { visits++; return file('late.txt'); },
+    };
+    const name = 'Stalled folder';
+    const timeout = outcome === 'abort' ? 5000 : 15;
+    const scan = api === 'readEntries'
+      ? selectDrop(drop([{ ...directory(name), createReader: () => ({
+          readEntries(ok) {
+            if (++reads === 1) return ok([entryFile('first.txt')]);
+            release = () => ok([lateFile]);
+            stalled();
+          },
+        }) }]), controller.signal, timeout)
+      : selectDirectory({ kind: 'directory', name, values: () => ({
+          [Symbol.asyncIterator]() { return this; },
+          async next() {
+            if (++reads === 1) return { done: false, value: { name: 'first.txt', kind: 'file', getFile: async () => file('first.txt') } };
+            return new Promise(resolve => {
+              release = () => resolve({ done: false, value: lateFile });
+              stalled();
+            });
+          },
+          return() { closed++; return new Promise(() => {}); },
+        }) }, controller.signal, timeout);
+    await started;
+    if (outcome === 'abort') controller.abort();
+    let guard;
+    try {
+      const hung = new Promise((_, reject) => { guard = setTimeout(() => reject(new Error('Scan still locked')), 1000); });
+      await assert.rejects(Promise.race([scan, hung]), outcome === 'abort'
+        ? { name: 'AbortError' } : /timed out.*Stalled folder/i);
+    } finally { clearTimeout(guard); }
+    release();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(reads, 2);
+    assert.equal(visits, 0);
+    assert.equal(closed, api === 'iterator.next' ? 1 : 0);
+    console.log('PASS', api, outcome, 'after partial scan, late result ignored');
+  }
+}
 const denied = new DOMException('Access blocked', 'NotReadableError');
 const unavailable = async () => { throw denied; };
 const nativeDenied = await selectDirectory(handle('Test', [
