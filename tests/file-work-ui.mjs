@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import {chromium} from 'playwright';
+import {chromium,firefox,webkit} from 'playwright';
 const url=process.env.TEST_BASE_URL;
 assert.match(url,/^http:\/\/127\.0\.0\.1:\d+$/);
-const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'msedge'});
+const engine=process.env.BROWSER_ENGINE||'chromium';
+const browser=await {chromium,firefox,webkit}[engine].launch(engine==='chromium'?{channel:process.env.BROWSER_CHANNEL||'msedge'}:{});
 try {
  for(const width of [1440,390]){
   const page=await browser.newPage({viewport:{width,height:850}});
@@ -86,5 +87,101 @@ try {
   assert.equal(submissions,1);
   await context.close();
   console.log('PASS lost submission response, tab close and completed history at '+width);
+
+  const files=await browser.newPage({viewport:{width,height:850}});
+  const remaining=new Set(['Archive','a.txt','b.txt']);
+  const requests=[];
+  let job, listings=0, failSecond=true;
+  let releaseTrash;
+  const waiting=new Promise(resolve=>{ releaseTrash=resolve; });
+  let finishFolder;
+  const folderPending=new Promise(resolve=>{ finishFolder=resolve; });
+  await files.route('https://fonts.googleapis.com/**',route=>route.abort());
+  await files.route('https://upload-test.supabase.co/**',async route=>{
+    const request=route.request(),path=new URL(request.url()).pathname;
+    if(path.endsWith('file_manager_objects')){
+      listings++;
+      return route.fulfill({json:[...remaining].map(name=>({name,id:name==='Archive'?null:name,updated_at:now,created_at:now,metadata:{size:12}}))});
+    }
+    if(path.endsWith('file_manager_storage_bytes'))return route.fulfill({json:36});
+    if(path.endsWith('submit_file_removal')){
+      const args=request.postDataJSON(),name=args.p_path.split('/').pop();
+      requests.push(args);
+      if(args.p_permanent){
+        assert.equal(name,'Archive');
+        job={id:args.p_id,source:name,kind:'delete',folder:true,created:now,total:200,done:0,bytes:12,state:'queued',retries:0};
+        return route.fulfill({json:{id:job.id,state:'queued'}});
+      }
+      if(failSecond && requests.length===3){
+        await waiting;
+        failSecond=false;
+        return route.fulfill({status:403,json:{code:'42501',message:'Access denied'}});
+      }
+      if(name==='Archive')await folderPending;
+      remaining.delete(name);
+      return route.fulfill({json:{id:args.p_id,state:'completed'}});
+    }
+    if(path.endsWith('file_work_history'))return route.fulfill({json:job?[job]:[]});
+    return route.fulfill({json:[]});
+  });
+  await files.goto(url+'/tests/file-integrity.html');
+  const cards=files.locator('.fm-card');
+  const modal=files.getByRole('alertdialog');
+  const bar=modal.getByRole('progressbar');
+  await cards.filter({hasText:'Archive'}).getByRole('button',{name:'Select',exact:true}).click();
+  await files.keyboard.press('Shift+Delete');
+  await modal.waitFor();
+  assert.equal(await bar.count(),0);
+  assert.equal(requests.length,0);
+  await modal.getByText('Delete forever',{exact:true}).click();
+  await modal.getByText('Waiting for the server…').waitFor();
+  const before=listings;
+  Object.assign(job,{state:'running',done:50});
+  await modal.getByText('50 of 200 files and previews cleared').waitFor();
+  assert.equal(await bar.getAttribute('aria-valuenow'),'25');
+  await files.keyboard.press('Escape');
+  await files.mouse.click(2,2);
+  assert.ok(await modal.getByRole('button',{name:'Cancel'}).isDisabled());
+  assert.ok(await modal.getByRole('button',{name:'Deleting…'}).isDisabled());
+  assert.ok(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  if(process.env.CAPTURE_PROGRESS)await files.screenshot({path:'.runtime/delete-'+width+'.png'});
+  Object.assign(job,{done:150});
+  await modal.getByText('75%',{exact:true}).waitFor();
+  assert.equal(await cards.count(),3);
+  assert.equal(listings,before);
+  assert.equal(requests.length,1);
+  remaining.delete('Archive');
+  Object.assign(job,{state:'completed',done:200,finished:now});
+  await modal.waitFor({state:'hidden'});
+  assert.equal(await cards.count(),2);
+  for(const card of await cards.all())await card.getByRole('button',{name:'Select',exact:true}).click();
+  await files.keyboard.press('Delete');
+  const move=modal.getByRole('button',{name:'Move to Trash',exact:true});
+  await move.click();
+  await modal.getByText('1 of 2 files completed').waitFor();
+  assert.equal(await bar.getAttribute('aria-valuenow'),'50');
+  releaseTrash();
+  await modal.getByRole('alert').waitFor();
+  assert.equal(await bar.count(),0);
+  assert.equal(await cards.count(),1);
+  await move.click();
+  await modal.waitFor({state:'hidden'});
+  assert.equal(requests.length,4);
+  assert.equal(requests[2].p_id,requests[3].p_id);
+  assert.equal(await cards.count(),0);
+  remaining.add('Archive');
+  await files.reload();
+  await cards.getByRole('button',{name:'Select',exact:true}).click();
+  await files.keyboard.press('Delete');
+  await move.click();
+  await modal.getByText(/0:0[1-9] elapsed/).waitFor();
+  assert.equal(await bar.getAttribute('aria-valuenow'),null);
+  assert.equal(await bar.getAttribute('value'),null);
+  assert.equal(await cards.count(),1);
+  finishFolder();
+  await modal.waitFor({state:'hidden'});
+  assert.equal(await cards.count(),0);
+  await files.close();
+  console.log('PASS deletion progress, stable listing, partial Trash failure and retry at '+width);
  }
 }finally{await browser.close();}

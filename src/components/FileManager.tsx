@@ -13,7 +13,7 @@ import { FileTypeIcon } from './FileTypeIcon';
 import { fileCategory, fileCategoryLabels } from '@/lib/fileTypes';
 import { filePreviewKind } from '@/lib/filePreviews';
 import { useGuardedClose } from '@/hooks/useGuardedClose';
-import { useDeleteConfirmation, type DeleteConfirmation } from '@/lib/deleteConfirmation';
+import { useDeleteConfirmation, type DeleteConfirmation, type DeletionProgress } from '@/lib/deleteConfirmation';
 import { FileDropArea } from '@/components/FileDropArea';
 import { uploadObject } from '@/lib/mediaUploads';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
@@ -60,6 +60,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
   const [conflict, setConflict] = useState<{ entry: Entry; destination: string; resolve: (choice: 'keep' | 'replace' | 'cancel') => void } | null>(null);
   const [actionError, setActionError] = useState('');
   const operationLock = useRef(false);
+  const deleting = useRef(false);
   const downloading = useRef(false);
   const pendingPlans = useRef(new Map<string, FileOperationPlan>());
   const completedTargets = useRef(new Set<string>());
@@ -262,6 +263,12 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
       setError(err instanceof Error ? friendlyError(err, fileListingError(err)) : fileListingError(err));
     } finally { if (version === listingState.current.version) { setLoading(false); setSearchRevision((value) => value + 1); } }
   }, [user, view, folder, sharedFolder, sharedOffset, publicFolder]);
+
+  // A deletion can publish many checkpoints. Keep the listing in place and
+  // reconcile once at the end of the batch, including after partial failure.
+  const refreshAfterWork = useCallback(() => {
+    if (!deleting.current) void load(true);
+  }, [load]);
 
   const searchAllFiles = useCallback(async (offset = 0) => {
     const query = searchTerm.trim();
@@ -647,6 +654,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
     // Preparation and cleanup both run only after the explicit confirmation.
     const prepared = new Map<string, Entry>();
     const requestIds = new Map(items.map(item => [item.path, crypto.randomUUID()]));
+    let deletionProgress: DeletionProgress = { stage: 'Preparing…' };
     setMenu(null);
     void requestDelete({
       title: emptyTrash ? 'Delete all Trash contents' : permanent ? 'Permanently delete items' : 'Move to Trash',
@@ -662,17 +670,43 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
           : 'These items will be moved to Trash and will no longer be available to shared users. You can restore them from Trash.'].filter(Boolean).join(' '),
       confirmLabel: emptyTrash ? 'Delete All Forever' : forcePermanent ? 'Delete forever' : permanent ? folders && selectedItems.length === 1 ? 'Delete Folder' : 'Delete forever' : 'Move to Trash',
       processingLabel: permanent ? 'Deleting…' : 'Moving to Trash…',
+      processingMessage: 'Keep this tab open until the operation finishes. Large folders may take a while.',
+      progress: () => deletionProgress,
       onConfirm: async () => {
+        deleting.current = true;
         setBusy(true);
         let current: Entry | undefined;
         try {
           for (const item of items) {
             if (completed.has(item.path)) continue;
             current = item;
+            const removing = forcePermanent || !!item.trashedAt;
+            const stage = removing ? 'Deleting permanently…' : 'Moving to Trash…';
+            const batch: DeletionProgress = {
+              stage, target: item.name,
+              count: items.length > 1 ? `${completed.size} of ${items.length} ${folders ? 'top-level items' : 'files'} completed` : undefined,
+              percent: items.length > 1 ? Math.floor(100 * completed.size / items.length) : undefined,
+            };
+            deletionProgress = batch;
             if (serverFileWork) {
               await runFileWork(requestIds.get(item.path)!, 'submit_file_removal', {
                 p_path: item.path, p_folder: item.isFolder, p_trashed_at: item.trashedAt ?? null,
-                p_permanent: forcePermanent || !!item.trashedAt,
+                p_permanent: removing,
+              }, work => {
+                if (!work) {
+                  deletionProgress = { ...deletionProgress, stage: 'Checking operation status…' };
+                  return;
+                }
+                const status = work.state === 'queued' ? 'Waiting for the server…'
+                  : work.state === 'interrupted' ? 'Interrupted · waiting for retry…'
+                  : work.state === 'recovering' ? 'Resuming deletion…' : stage;
+                deletionProgress = { ...batch, stage: status };
+                // The server counts verified storage objects, including previews.
+                // Each selected root accounts for one step of the overall batch.
+                if (removing && work.total > 0) {
+                  deletionProgress.detail = `${work.done} of ${work.total} files and previews cleared`;
+                  deletionProgress.percent = Math.min(99, Math.floor(100 * (completed.size + work.done / work.total) / items.length));
+                }
               });
             } else if (forcePermanent || item.trashedAt) {
               let target = prepared.get(item.path) ?? item;
@@ -681,10 +715,12 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
             } else await trashEntry(item);
             completed.add(item.path);
           }
-          setSelected([]); setDetails(null); await load();
+          deletionProgress = { stage: 'Refreshing file list…', percent: 100 };
+          setSelected([]); setDetails(null); await load(true);
         } catch (cause) {
           // Refresh actual results after partial success, retaining failed targets.
-          await load();
+          deletionProgress = { ...deletionProgress, stage: 'Checking remaining items…' };
+          await load(true);
           setSelected(items.filter((item) => !completed.has(item.path)).map((item) => item.path));
           const reason = friendlyError(cause, 'Please try again.');
           const target = current?.name ?? 'this item';
@@ -696,7 +732,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
           if (serverFileWork) throw new Error(`${completed.size} completed. ${reason} Check Operations before retrying.`);
           const failure = permanent ? `Unable to finish deleting "${target}".` : `Could not confirm that "${target}" moved to Trash.`;
           throw new Error(`${failure} ${completed.size ? `${completed.size} selected item(s) completed. ` : ''}${permanent && folders ? 'Some folder contents may already have changed. ' : ''}${forcePermanent ? 'Items prepared for permanent deletion remain in Trash until cleanup completes. ' : ''}${reason} Retry to finish the remaining items.`);
-        } finally { setBusy(false); }
+        } finally { deleting.current = false; setBusy(false); }
       },
     });
   };
@@ -900,7 +936,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
             </div>}
           </div>
           {!guest && <nav className="mb-4 flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 md:hidden">{([['files', Folder, 'My Files'], ['recent', Clock3, 'Recent'], ['favorites', Star, 'Favorites'], ['shared', Share2, 'Shared'], ['trash', Trash2, 'Trash']] as const).map(([key, Icon, label]) => <button key={key} onClick={() => { navigate({ view: key }); }} className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium ${view === key ? 'bg-blue-50 text-blue-700' : 'text-slate-500'}`}><Icon size={14} />{label}</button>)}</nav>}
-          {serverFileWork && user && <FileWorkHistory key={user.id} refresh={load} />}
+          {serverFileWork && user && <FileWorkHistory key={user.id} refresh={refreshAfterWork} />}
           {!guest && transferRecoveryError && <p role="alert" className="mb-3 text-sm text-rose-700">{transferRecoveryError} <button className="underline" onClick={() => window.dispatchEvent(new Event('file-transfer-changed'))}>Retry</button></p>}
           {!guest && unfinishedTransfers.length > 0 && <section aria-label="Unfinished transfers" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
             <h2 className="text-sm font-semibold">Unfinished transfers</h2>

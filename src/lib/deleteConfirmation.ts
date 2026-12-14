@@ -1,13 +1,22 @@
 import { createContext, useContext } from 'react';
 
+export type DeletionProgress = {
+  stage: string;
+  target?: string;
+  count?: string;
+  detail?: string;
+  percent?: number;
+};
+
 export type DeleteConfirmation = {
   title?: string;
   message: string;
   details?: string;
-  progress?: () => string;
+  progress?: () => string | DeletionProgress;
   confirmLabel?: string;
   cancelLabel?: string;
   processingLabel?: string;
+  processingMessage?: string;
   tone?: 'destructive' | 'primary';
   choices?: { id: string; label: string; details: string }[];
   onConfirm: (choice?: string) => Promise<void>;

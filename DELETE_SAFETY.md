@@ -14,6 +14,13 @@ fields, repeat/composition events, other modifiers, open menus and modal layers.
 Only owned selections are eligible. Targets/counts and recursive folder contents
 are captured before confirmation; Cancel performs no mutation.
 
+File Manager reports progress inside the same locked confirmation. Each selected
+root counts once. For permanent deletion, the worker's verified files and previews
+advance the current root's share of the bar. A single atomic move to Trash has
+no intermediate count, so it shows an activity bar and elapsed time. The dialog
+uses the existing status reads and the list refreshes quietly after success or
+partial failure. Retries retain completed roots and the original request IDs.
+
 After confirmation, `trash_user_file` receives the selected root path and type.
 It marks the owner's live metadata for that item and its descendants in one
 transaction under RLS. Retrying returns the saved root Trash timestamp and

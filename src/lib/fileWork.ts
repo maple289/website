@@ -20,7 +20,7 @@ export async function workControl(id:string,action:'retry'|'cancel') {
 
 // Reconcile the same id after a lost response. Waiting here is only for UI
 // sequencing (notably Replace). Neither checkpoints nor retries depend on it.
-export async function runFileWork(id:string, operation:string, args:Record<string,unknown>) {
+export async function runFileWork(id:string, operation:string, args:Record<string,unknown>, onStatus?:(work:Work | undefined)=>void) {
   let result;
   try { result=await supabase.rpc(operation,{...args,p_id:id}); } catch { /* Check the durable receipt. */ }
   if(result?.error?.code==='57014') throw result.error;
@@ -34,6 +34,7 @@ export async function runFileWork(id:string, operation:string, args:Record<strin
     if(work && ['review','failed','partial','cancelled'].includes(work.state)){
       throw new Error(operationError({code:work.code==='interrupted'?'pending':work.code},'review',work.reference).message);
     }
+    onStatus?.(work);
     if(!work && i>=2) throw new Error(operationError(result?.error,'checking').message);
     if (!i && !result?.data) window.dispatchEvent(new Event('file-work-checking'));
     await new Promise(resolve=>window.setTimeout(resolve,Math.min(4000,750+i*250)));

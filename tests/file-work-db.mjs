@@ -224,7 +224,17 @@ await apply('20261214020000_verified_file_deletions');
  const tree=await one('claim_file_work()');
  const items=await one('file_deletion_batch($1,$2)',[tree.id,tree.lease]);
  assert.equal(items.length,3);
- await query('DELETE FROM storage.objects WHERE id=ANY($1)',[items.map(x=>x.object_id)]);
+ // Only verified storage removals advance the count displayed by File Manager.
+ await query('DELETE FROM storage.objects WHERE id=$1',[items[0].object_id]);
+ const remaining=await one('file_deletion_batch($1,$2,$3)',[tree.id,tree.lease,[items[0].object_id]]);
+ assert.equal(remaining.length,2);
+ await login();
+ const checkpoint=await one('file_work_history(false,0,$1)',[tree.id]);
+ assert.equal(checkpoint.done,1);
+ assert.equal(checkpoint.total,3);
+ assert.equal(checkpoint.state,'running');
+ await service();
+ await query('DELETE FROM storage.objects WHERE id=ANY($1)',[remaining.map(x=>x.object_id)]);
  assert.deepEqual(await one('file_deletion_batch($1,$2,$3)',[tree.id,tree.lease,items.map(x=>x.object_id)]),[]);
  await root();
  assert.equal(await one('(SELECT count(*)::int FROM user_file_metadata WHERE starts_with(object_path,$1))',[folder+'Copy/']),4);

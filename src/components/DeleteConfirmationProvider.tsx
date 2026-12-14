@@ -7,13 +7,36 @@ import { DeleteConfirmationContext, type DeleteConfirmation } from '@/lib/delete
 
 type Pending = DeleteConfirmation & { resolve: (confirmed: boolean) => void };
 
-function ConfirmationProgress({ read }: { read: () => string }) {
-  const [message, setMessage] = useState(read);
+function ConfirmationProgress({ read }: { read: NonNullable<DeleteConfirmation['progress']> }) {
+  const [started] = useState(() => performance.now());
+  const [elapsed, setElapsed] = useState(0);
+  const [progress, setProgress] = useState(read);
   useEffect(() => {
-    const timer = window.setInterval(() => setMessage(read()), 250);
+    const timer = window.setInterval(() => {
+      setProgress(read());
+      setElapsed(Math.floor((performance.now() - started) / 1000));
+    }, 250);
     return () => window.clearInterval(timer);
-  }, [read]);
-  return <p role="status">{message}</p>;
+  }, [read, started]);
+  if (typeof progress === 'string') return <p role="status">{progress}</p>;
+  const { stage, target, count, detail, percent } = progress;
+  return <div className="space-y-2 rounded-xl bg-blue-50 p-3 text-slate-800">
+    <div className="flex items-center justify-between gap-2 font-semibold">
+      <span>{stage}</span>
+      {percent !== undefined && <span className="tabular-nums text-blue-700">{percent}%</span>}
+    </div>
+    {percent === undefined
+      ? <progress aria-label={stage} className="block h-2 w-full accent-blue-600" />
+      : <div role="progressbar" aria-label={stage} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}
+          className="h-2 overflow-hidden rounded-full bg-blue-100">
+          <div className="h-full rounded-full bg-blue-600 motion-safe:transition-[width]" style={{ width: `${percent}%` }} />
+        </div>}
+    {target && <p className="truncate font-medium" title={target}>{target}</p>}
+    <div className="flex flex-wrap justify-between gap-x-2 text-xs leading-5 text-slate-600">
+      <div role="status">{count && <p>{count}</p>}{detail && <p>{detail}</p>}</div>
+      <span className="tabular-nums">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')} elapsed</span>
+    </div>
+  </div>;
 }
 
 export function DeleteConfirmationProvider({ children }: { children: ReactNode }) {
@@ -59,16 +82,17 @@ export function DeleteConfirmationProvider({ children }: { children: ReactNode }
   const value = useMemo(() => ({ requestDelete, isOpen: !!pending }), [requestDelete, pending]);
   return <DeleteConfirmationContext.Provider value={value}>
     {children}
-    {pending && createPortal(<div className="fixed inset-0 z-1000 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"
+    {pending && createPortal(<div className={`fixed inset-0 z-1000 flex items-center justify-center p-4 ${busy && pending.processingMessage ? 'bg-slate-950/50' : 'bg-slate-950/70 backdrop-blur-sm'}`}
       onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}
       onDragOver={(event) => event.preventDefault()} onDrop={(event) => event.preventDefault()}>
-      <div ref={panel} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby={heading} aria-describedby={description} aria-busy={busy}
+      <div ref={panel} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby={heading} aria-describedby={description} aria-busy={busy && !pending.progress}
         className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl outline-none sm:p-6">
         <AlertTriangle aria-hidden="true" className="mb-4 text-rose-600" size={28} />
         <h2 id={heading} className="text-lg font-semibold">{pending.title ?? 'Confirm deletion'}</h2>
         <div id={description} className="mt-3 space-y-3 wrap-break-word text-sm leading-6 text-slate-600">
           {busy && pending.progress && <ConfirmationProgress read={pending.progress}/>}
-          <p>{pending.message}</p>{pending.details && <p className="whitespace-pre-line">{pending.details}</p>}
+          {busy && pending.processingMessage ? <p>{pending.processingMessage}</p> :
+            <><p>{pending.message}</p>{pending.details && <p className="whitespace-pre-line">{pending.details}</p>}</>}
         </div>
         {pending.choices && <fieldset className="mt-4 space-y-2">
           <legend className="mb-2 text-sm font-semibold">Who should this affect?</legend>
