@@ -1,0 +1,1 @@
+{"nodes": [{"id": "$graphify-root$_supabase_migrations_20260907171053_update_storage_policies_for_base_path_sql", "label": "20260907171053_update_storage_policies_for_base_path.sql", "file_type": "code", "source_file": "supabase/migrations/20260907171053_update_storage_policies_for_base_path.sql", "source_location": null}], "edges": []}

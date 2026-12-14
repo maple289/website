@@ -1,0 +1,1 @@
+{"nodes": [{"id": "$graphify-root$_supabase_migrations_20260907164837_restrict_pending_registrations_select_to_admins_sql", "label": "20260907164837_restrict_pending_registrations_select_to_admins.sql", "file_type": "code", "source_file": "supabase/migrations/20260907164837_restrict_pending_registrations_select_to_admins.sql", "source_location": null}], "edges": []}

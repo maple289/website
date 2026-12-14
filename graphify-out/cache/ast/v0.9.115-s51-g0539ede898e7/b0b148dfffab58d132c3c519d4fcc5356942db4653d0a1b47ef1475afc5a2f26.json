@@ -1,0 +1,1 @@
+{"nodes": [{"id": "$graphify-root$_supabase_migrations_20260907163612_fix_video_storage_policies_uuid_prefix_sql", "label": "20260907163612_fix_video_storage_policies_uuid_prefix.sql", "file_type": "code", "source_file": "supabase/migrations/20260907163612_fix_video_storage_policies_uuid_prefix.sql", "source_location": null}], "edges": []}
