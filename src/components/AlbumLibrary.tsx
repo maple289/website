@@ -15,7 +15,7 @@ import { TemporaryShareModal } from './TemporaryShareModal';
 import { AlbumForm } from './AlbumForm';
 import { ContentContextMenu } from './ContentContextMenu';
 import { PhotoViewer } from './PhotoViewer';
-import { VideoPlayer } from './VideoPlayer';
+import { GalleryPlayer, useWarmPlayer } from './GalleryPlayer';
 import { formatBytes } from '@/lib/types';
 import './Messenger.css';
 
@@ -243,6 +243,7 @@ function AlbumContents({
   const [more, setMore] = useState(false);
   const [playing, setPlaying] = useState('');
   const [error, setError] = useState('');
+  useWarmPlayer(rows.some(row => row.kind === 'video'));
   const selection = useMediaSelection(rows, JSON.stringify([album.id, filter, page, search]));
   const photos = rows.flatMap((row) => (row.kind === 'photo' ? [row.item] : []));
   const viewer = usePhotoViewerHistory(photos, 'album-' + album.id);
@@ -353,7 +354,7 @@ function AlbumContents({
         {page > 0 && <button onClick={() => changePage(page - 1)}>Previous</button>}
         {more && <button onClick={() => changePage(page + 1)}>Next</button>}
       </div>
-      {video?.kind === 'video' && <VideoPlayer video={video.item} onClose={() => setPlaying('')} />}
+      {video?.kind === 'video' && <GalleryPlayer video={video.item} onClose={() => setPlaying('')} />}
       {viewer.viewingIndex !== null && (
         <PhotoViewer
           photos={photos}

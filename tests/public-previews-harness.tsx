@@ -30,6 +30,12 @@ window.fetch=async(input,init)=>{
   const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url);
   if(url.pathname.startsWith('/rest/v1/')){
     let value:unknown=[];
+    if (url.pathname.endsWith('/gallery_page')) {
+      const query = JSON.parse(String(init?.body));
+      url.pathname = '/rest/v1/' + query.p_kind + 's';
+      if (query.p_scope === 'library') url.searchParams.set('owner_id', owner);
+      if (query.p_counts) return Response.json({ private: { all: 1, none: 1, in: 0 } });
+    }
     if(url.pathname.endsWith('/get_storage_base_path'))value='';
     if(url.pathname.endsWith('/videos'))value=[{...video}, ...(consumption ? [{...video,id:'77777777-7777-4777-8777-777777777777',owner_id:'another-owner',file_name:'Another public video'}, {...video,id:'88888888-8888-4888-8888-888888888888',owner_id:'another-owner',file_name:'Processing public video',processing_status:'processing'}] : [])];
     if(url.pathname.endsWith('/photos'))value=url.searchParams.has('owner_id')?(session?[{...photo,file_name:'Owned photo',visibility:'private'}]:[]):[{...photo}, ...(mediaGestures ? [{...photo,id:'99999999-9999-4999-8999-999999999999',file_name:'Another public photo'}] : [])];

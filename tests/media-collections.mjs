@@ -132,7 +132,16 @@ try {
       }
       if (op === 'photos' && route.request().url().includes('select=id'))
         return route.fulfill({ json: [{ id: rows[0].id }] });
-      if (op === 'gallery_page' || op === 'photos' || op === 'videos') return route.fulfill({ json: rows });
+      if (op === 'gallery_page') {
+        const q = route.request().postDataJSON();
+        const found = rows.filter(row => row.file_name.includes(q.p_search));
+        if (q.p_counts) return route.fulfill({ json: Object.fromEntries(['public','private'].map(v => {
+          const group = found.filter(r => r.visibility === v);
+          return [v, { all: group.length, none: group.filter(r => r.owner_id === owner).length, in: 0 }];
+        })) });
+        return route.fulfill({ json: found.filter(r => q.p_visibility === 'all' || r.visibility === q.p_visibility) });
+      }
+      if (op === 'photos' || op === 'videos') return route.fulfill({ json: rows });
       return route.fulfill({ json: [] });
     });
     for (const kind of ['photo', 'video']) {

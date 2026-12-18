@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Film, FolderOpen, Image as ImageIcon, Loader as Loader2 } from 'lucide-react';
 import type { Video } from '@/lib/types';
-import { VideoPlayer } from '@/components/VideoPlayer';
+import { GalleryPlayer, useWarmPlayer } from '@/components/GalleryPlayer';
 import { MediaVideoCard } from '@/components/MediaVideoCard';
 import { PublicPhotoGallery } from '@/components/PublicPhotoGallery';
 import { GalleryError, GalleryToolbar } from '@/components/GalleryToolbar';
@@ -31,6 +31,7 @@ export function HomePage({ tab, searchTerm, group }: HomePageProps) {
     return () => clearInterval(interval);
   }, [videos, load, tab]);
 
+  useWarmPlayer(videos.length > 0);
   const filtered = videos;
 
   return (
@@ -63,7 +64,7 @@ export function HomePage({ tab, searchTerm, group }: HomePageProps) {
       )}
 
       {playingVideo && (
-        <VideoPlayer video={playingVideo} onClose={() => setPlayingVideo(null)} />
+        <GalleryPlayer video={playingVideo} onClose={() => setPlayingVideo(null)} />
       )}
     </div>
   );

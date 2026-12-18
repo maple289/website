@@ -12,7 +12,7 @@ import { Library, Loader as Loader2, Plus, Upload } from 'lucide-react';
 import type { Video } from '@/lib/types';
 import { UploadModal } from '@/components/UploadModal';
 import { EditVideoModal } from '@/components/EditVideoModal';
-import { VideoPlayer } from '@/components/VideoPlayer';
+import { GalleryPlayer, useWarmPlayer } from '@/components/GalleryPlayer';
 import { MediaVideoCard } from '@/components/MediaVideoCard';
 import { FilteredGalleryEmpty, GalleryError, GalleryToolbar } from '@/components/GalleryToolbar';
 import { useAuth } from '@/hooks/useAuth';
@@ -27,6 +27,7 @@ export function VideoLibrary({ searchTerm, onClearSearch }: { searchTerm: string
 
   const { items: videos, setItems: setVideos, error, loading, load, view, albums, total, more } =
     useGalleryPage<Video>('video', searchTerm, true);
+  useWarmPlayer(videos.length > 0);
   const filteredVideos = videos;
   // Auto-refresh while any video is still processing
   useEffect(() => {
@@ -109,7 +110,7 @@ export function VideoLibrary({ searchTerm, onClearSearch }: { searchTerm: string
       )}
 
       {playingVideo && (
-        <VideoPlayer video={playingVideo} onClose={() => setPlayingVideo(null)} />
+        <GalleryPlayer video={playingVideo} onClose={() => setPlayingVideo(null)} />
       )}
 
 
