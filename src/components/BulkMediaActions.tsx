@@ -10,7 +10,7 @@ import { albumRef, bulkMedia, manageAlbum, mediaRefs, type Album } from '@/lib/m
 import { useAuth } from '@/hooks/useAuth';
 import { collectionsEnabled, mediaKey, mediaSize, type Media, type Selection } from '@/hooks/useMediaSelection';
 import { useDeleteConfirmation } from '@/lib/deleteConfirmation';
-import { deleteMedia } from '@/lib/deleteMedia';
+import { operationBatch } from '@/lib/fileWork';
 import { supabase } from '@/lib/supabase';
 import { SelectionBar } from './MediaSelection';
 
@@ -115,7 +115,9 @@ export function BulkMediaActions({
       ? rows[0].kind + (rows.length === 1 ? '' : 's')
       : 'media items';
     const done = new Set<string>();
-    const unavailable: string[] = [];
+    const batch = operationBatch('media', rows.map(({ kind, item }) => ({
+      kind, id: item.id, created: item.created_at,
+    })));
     const progress = () => done.size + ' of ' + rows.length + ' deleted';
     void requestDelete({
       title: 'Delete permanently',
@@ -125,57 +127,23 @@ export function BulkMediaActions({
       confirmLabel: 'Delete permanently',
       progress,
       onConfirm: async () => {
-        const queue = Array.from(remaining.values());
-        const errors: string[] = [];
-        async function worker() {
-          for (let row = queue.shift(); row; row = queue.shift()) {
-            try {
-              await deleteMedia(row.kind, row.item, user!.id);
-              remaining.delete(mediaKey(row));
-              done.add(mediaKey(row));
-            } catch (error) {
-              // A lost response or deletion in another session can leave no
-              // accessible row. Never report a missing row as confirmed cleanup.
-              const check = await supabase
-                .from(row.kind === 'video' ? 'videos' : 'photos')
-                .select('id')
-                .eq('id', row.item.id)
-                .eq('owner_id', user!.id)
-                .maybeSingle();
-              if (!check.error && !check.data) {
-                remaining.delete(mediaKey(row));
-                unavailable.push(row.item.file_name);
-                continue;
-              }
-              errors.push(
-                row.item.file_name + ' — ' + (friendlyError(error, 'Deletion failed')),
-              );
-            }
+        try {
+          await batch.run(status => {
+            status.forEach((job, index) => {
+              if (job.state !== 'completed') return;
+              const key = mediaKey(rows[index]);
+              remaining.delete(key);
+              done.add(key);
+            });
+          });
+        } finally {
+          deleted(done);
+          selection.retain([...remaining.values()]);
+          if (done.size) {
+            window.dispatchEvent(new Event('media-access-changed'));
+            await refresh();
           }
         }
-        await Promise.all([worker(), worker()]);
-        deleted(done);
-        selection.retain([...remaining.values()]);
-        await refresh();
-        const notice = unavailable.length
-          ? ' ' +
-            unavailable.length +
-            ' already removed or inaccessible. Cleanup could not be verified for ' +
-            unavailable.slice(0, 3).join(', ') +
-            '.'
-          : '';
-        if (errors.length)
-          throw new Error(
-            progress() +
-              '.' +
-              notice +
-              ' ' +
-              errors.length +
-              ' failed. ' +
-              errors.slice(0, 3).join(' · ') +
-              ' Retry to finish the remaining items.',
-          );
-        if (notice) setError(progress() + '.' + notice);
         selection.cancel();
       },
     });

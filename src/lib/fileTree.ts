@@ -3,18 +3,19 @@ import { loadPublicFiles } from '@/lib/publicFiles';
 import { listFileObjects } from './fileStorage';
 
 export type FileEntry = {
-  id?: string; location?: string; ancestors?: FileEntry[];
+  identity?: string; id?: string; location?: string; ancestors?: FileEntry[];
   name: string; path: string; isFolder: boolean; size: number; updatedAt: string;
   mimeType: string; favorite: boolean; trashedAt: string | null; trashOriginalPath?: string | null;
 };
 export type FileMetadata = {
+  public_id?: string;
   object_path: string; is_folder: boolean; is_favorite: boolean; file_size: number;
   mime_type: string; trashed_at: string | null; trash_original_path?: string | null; created_at: string; updated_at: string;
 };
 export type FilePage = { entries: FileEntry[]; nextOffset: number; hasMore: boolean };
-export const metadataColumns = 'object_path,is_folder,is_favorite,file_size,mime_type,trashed_at,trash_original_path,created_at,updated_at';
+export const metadataColumns = 'public_id,object_path,is_folder,is_favorite,file_size,mime_type,trashed_at,trash_original_path,created_at,updated_at';
 export const fromMetadata = (row: FileMetadata): FileEntry => ({
-  path: row.object_path, name: (row.trashed_at && row.trash_original_path || row.object_path).split('/').pop() ?? '', isFolder: row.is_folder,
+  identity: row.public_id, path: row.object_path, name: (row.trashed_at && row.trash_original_path || row.object_path).split('/').pop() ?? '', isFolder: row.is_folder,
   size: row.file_size, updatedAt: row.updated_at, mimeType: row.mime_type,
   favorite: row.is_favorite, trashedAt: row.trashed_at, trashOriginalPath: row.trash_original_path,
 });
@@ -41,7 +42,7 @@ export async function loadFileChildren(path: string, userId: string, offset = 0)
     entries: objects.map((item): FileEntry => {
       const objectPath = `${path}/${item.name}`;
       const meta = byPath.get(objectPath);
-      return { path: objectPath, name: item.name, isFolder: !item.id,
+      return { identity: meta?.public_id, path: objectPath, name: item.name, isFolder: !item.id,
         size: meta?.file_size ?? item.metadata?.size ?? 0,
         mimeType: meta?.mime_type ?? item.metadata?.mimetype ?? '',
         updatedAt: meta?.updated_at ?? item.updated_at ?? '',

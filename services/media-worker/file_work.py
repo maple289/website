@@ -174,6 +174,23 @@ def transfer(job, root):
         step(p_action='commit', p_object=obj['object_id'], p_hash=digest)
 
 
+def delete_media(job):
+    allowed = {'user-images', 'users'}
+    if job['kind'] == 'delete_video':
+        allowed.update({'user-videos', 'media-staging', 'staging'})
+    for _ in range(100):
+        rows = job_rpc(job, 'media_delete_step')
+        if rows is None:  # SQL completed or deferred until conversion stops.
+            return
+        if not rows or any(row['bucket_id'] not in allowed for row in rows):
+            raise Stop()
+        for bucket in allowed:
+            paths = [row['name'] for row in rows if row['bucket_id'] == bucket]
+            if paths:
+                request('/storage/v1/object/' + bucket, {'prefixes': paths}, 'DELETE')
+    raise Stop('interrupted')
+
+
 def execute(job, root):
     if job['kind'] == 'scan':
         from integrity import scan
@@ -181,6 +198,8 @@ def execute(job, root):
     elif job['kind'] == 'cleanup':
         from integrity import cleanup
         cleanup(job, root, job_rpc, safe_path, Stop)
+    elif job['kind'] in ('delete_photo', 'delete_video'):
+        delete_media(job)
     elif job['kind'] == 'delete':
         delete(job, root)
     elif job['kind'] in ('move','copy','restore'):

@@ -39,13 +39,14 @@ export function FileWorkHistory({admin=false,refresh}:{admin?:boolean;refresh?:(
       {!items.length && <p className="py-2 text-slate-500">No operations on this page.</p>}
       {items.map(item=><div className="my-2 border-t pt-2 wrap-anywhere" key={item.id}>
         <strong className="capitalize">{item.kind} · {item.state}</strong> {item.source} {item.destination && ' → '+item.destination}
+        {item.batch && <div>Batch {item.batch}</div>}
         <div>{item.done}/{item.total} items · {(item.bytes/1048576).toFixed(2)} MB · {new Date(item.created).toLocaleString()} · {Math.max(0,item.attempts-1)} retries {item.finished && '· '+Math.ceil((Date.parse(item.finished)-Date.parse(item.created))/1000)+'s'}</div>
         {item.cleanup && <p>{item.cleanup.recovered} bytes reclaimed · {item.cleanup.skipped??0} skipped</p>}
         {item.code && <p>{operationError({code:item.code==='interrupted'?'pending':item.code},'review',item.reference).message}</p>}
         {item.code && !admin && navigator.clipboard && <button className="mr-3 text-blue-700" onClick={()=>void navigator.clipboard.writeText(item.reference).catch(()=>setError('Select and copy the reference manually.'))}>Copy reference</button>}
         {admin ? <button className="text-blue-700" onClick={()=>void historyPage(true,0,item.id).then(([row])=>setDetails(row)).catch(e=>setError(friendlyError(e)))}>Diagnostics {item.reference}</button> : <>
           {['interrupted','failed','partial','review'].includes(item.state) && <button className="mr-3 text-blue-700" onClick={()=>void requestDelete({
-            title:'Retry '+item.kind+'?', message:'Continue the saved '+item.kind+' for “'+item.source+'” ('+item.total+' items)? Completed steps will be kept.'+(item.kind==='delete'?' The remaining items will be permanently deleted, including all folder contents. This cannot be undone.':''),
+            title:'Retry '+item.kind+'?', message:'Continue the saved '+item.kind+' for “'+item.source+'” ('+item.total+' items)? Completed steps will be kept.'+(item.kind.startsWith('delete_')?' The original media will be deleted permanently. This cannot be undone.':item.kind==='delete'?' The remaining items will be permanently deleted, including all folder contents. This cannot be undone.':''),
             confirmLabel:'Retry',onConfirm:()=>workControl(item.id,'retry')})}>Retry</button>}
           {!item.finished && ['copy','move','restore'].includes(item.kind) && item.state!=='cancelling' && <button className="text-rose-700" onClick={()=>void requestDelete({
             title:'Cancel remaining steps?', message:'Stop '+item.kind+' for “'+item.source+'”? Completed files will remain in place. Check both locations.',confirmLabel:'Cancel remaining',onConfirm:()=>workControl(item.id,'cancel')})}>Cancel remaining</button>}

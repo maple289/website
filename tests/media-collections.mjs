@@ -43,6 +43,7 @@ try {
     let populated = false;
     let largeLibrary = false;
     const deletes = [];
+    let packet, states;
     let failOnce = true,
       failDownload = false;
     await page.route('https://upload-test.supabase.co/**', async (route) => {
@@ -94,18 +95,35 @@ try {
         if (albumChanges.at(-1).p_data.albums?.[0].id === 'empty') populated = true;
         return route.fulfill({ json: 'trip' });
       }
-      if (op === 'delete-photo') {
-        const id = route.request().postDataJSON().id;
+      if (op === 'submit_operation_batch') {
+        assert.equal(packet, undefined);
+        packet = route.request().postDataJSON();
+        assert.equal(packet.p_action, 'media');
+        assert.equal(packet.p_items.length, 2);
+        states = packet.p_items.map(({id}) => {
+          deletes.push(id);
+          const row = rows.find(r => r.id === id);
+          if (row.file_name === 'Two' && failOnce) {
+            failOnce = false;
+            return { id, state: 'failed' };
+          }
+          rows.splice(rows.indexOf(row),1);
+          return { id, state: 'completed' };
+        });
+        return route.abort();
+      }
+      if (op === 'operation_batch_status') {
+        assert.equal(route.request().postDataJSON().p_id, packet.p_id);
+        return route.fulfill({ json: states });
+      }
+      if (op === 'file_work_control') {
+        const id = route.request().postDataJSON().p_id;
+        const job = states.find(r => r.id === id);
+        assert.equal(job.state,'failed');
         deletes.push(id);
-        if (id === rows.find((r) => r.file_name === 'Two')?.id && failOnce) {
-          failOnce = false;
-          return route.fulfill({ status: 503, json: { error: 'Fixture failure' } });
-        }
-        rows.splice(
-          rows.findIndex((r) => r.id === id),
-          1,
-        );
-        return route.fulfill({ json: { deleted: true } });
+        rows.splice(rows.findIndex(r => r.id === id),1);
+        job.state = 'completed';
+        return route.fulfill({json:null});
       }
       const params = new URL(route.request().url()).searchParams;
       if (['photos', 'videos'].includes(op) && params.has('album_items.album_id')) {

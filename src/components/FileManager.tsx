@@ -1,4 +1,4 @@
-import { serverFileWork, runFileWork } from '@/lib/fileWork';
+import { serverFileWork, runFileWork, operationBatch } from '@/lib/fileWork';
 import { FileWorkHistory } from './FileWorkHistory';
 import { TaskModal } from './TaskModal';
 import { ContentContextMenu, type ContentAction } from './ContentContextMenu';
@@ -73,6 +73,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
   const operationLock = useRef(false);
   const deleting = useRef(false);
   const downloading = useRef(false);
+  const pendingBatch = useRef<ReturnType<typeof operationBatch>>();
   const pendingPlans = useRef(new Map<string, FileOperationPlan>());
   const completedTargets = useRef(new Set<string>());
   const pendingReplacements = useRef(new Map<string, DeleteConfirmation>());
@@ -143,7 +144,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
   const [busy, setBusy] = useState(false);
   const [dialog, setDialogState] = useState<{ kind: 'folder' | 'rename' | 'move' | 'copy' | 'restore'; entry?: Entry; entries?: Entry[]; value: string; initialValue?: string } | null>(null);
   const setDialog = (next: typeof dialog) => {
-    if (!next || next.initialValue === undefined) { pendingPlans.current.clear(); pendingReplacements.current.clear(); completedTargets.current.clear(); setActionError(''); }
+    if (!next || next.initialValue === undefined) { pendingBatch.current = undefined; pendingPlans.current.clear(); pendingReplacements.current.clear(); completedTargets.current.clear(); setActionError(''); }
     setDialogState(next ? { ...next, initialValue: next.initialValue ?? next.value } : null);
   };
   const closeDialog = useGuardedClose(() => setDialog(null), !!dialog && dialog.value !== dialog.initialValue, busy);
@@ -267,7 +268,7 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
         const path = `${base}${object.name}`;
         const meta = metaRows.find((item) => item.object_path === path);
         const isFolder = !object.id;
-        return { name: object.name, path, isFolder, size: meta?.file_size ?? object.metadata?.size ?? 0, updatedAt: meta?.updated_at ?? object.updated_at ?? object.created_at ?? new Date().toISOString(), mimeType: meta?.mime_type ?? object.metadata?.mimetype ?? '', favorite: meta?.is_favorite ?? false, trashedAt: meta?.trashed_at ?? null };
+        return { identity: meta?.public_id, name: object.name, path, isFolder, size: meta?.file_size ?? object.metadata?.size ?? 0, updatedAt: meta?.updated_at ?? object.updated_at ?? object.created_at ?? new Date().toISOString(), mimeType: meta?.mime_type ?? object.metadata?.mimetype ?? '', favorite: meta?.is_favorite ?? false, trashedAt: meta?.trashed_at ?? null };
       }).filter((item) => !item.trashedAt);
       if (!folder) {
         const { data: shared, error: sharedError } = await supabase.rpc('list_shared_user_files', { p_folder: '', p_offset: 0 });
@@ -313,8 +314,16 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
       if (searchError) throw searchError;
       if (latestSearchTerm.current.trim() !== query) return;
       const rows = (data ?? []) as SearchRow[];
+      const identities = new Map<string, string>();
+      if (serverFileWork && rows.length) {
+        const result = await supabase.from('user_file_metadata').select('public_id,object_path,updated_at')
+          .eq('owner_id',user.id).in('object_path',rows.map(row => row.object_path));
+        if (result.error) throw result.error;
+        if (latestSearchTerm.current.trim() !== query) return;
+        for (const item of result.data) identities.set(item.object_path + ':' + item.updated_at, item.public_id);
+      }
       const page = rows.slice(0, SEARCH_PAGE_SIZE).map((row) => ({
-        name: row.name,
+        identity: identities.get(row.object_path + ':' + row.updated_at), name: row.name,
         path: row.object_path,
         isFolder: row.is_folder,
         size: row.file_size,
@@ -710,6 +719,10 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
     // Preparation and cleanup both run only after the explicit confirmation.
     const prepared = new Map<string, Entry>();
     const requestIds = new Map(items.map(item => [item.path, crypto.randomUUID()]));
+    const batch = serverFileWork && items.length > 1 ? operationBatch('remove', items.map(entry => ({
+      path: entry.path, folder: entry.isFolder, identity: entry.identity, updated: entry.updatedAt,
+      trash: entry.trashedAt, permanent: forcePermanent || !!entry.trashedAt,
+    }))) : null;
     let deletionProgress: DeletionProgress = { stage: 'Preparing…' };
     setMenu(null);
     void requestDelete({
@@ -726,14 +739,23 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
           : 'These items will be moved to Trash and will no longer be available to shared users. You can restore them from Trash.'].filter(Boolean).join(' '),
       confirmLabel: emptyTrash ? 'Delete All Forever' : forcePermanent ? 'Delete forever' : permanent ? folders && selectedItems.length === 1 ? 'Delete Folder' : 'Delete forever' : 'Move to Trash',
       processingLabel: permanent ? 'Deleting…' : 'Moving to Trash…',
-      processingMessage: 'Keep this tab open until the operation finishes. Large folders may take a while.',
+      processingMessage: batch ? 'Once accepted, the batch continues on the server. Check Operations for progress.' : 'Keep this tab open until the operation finishes. Large folders may take a while.',
       progress: () => deletionProgress,
       onConfirm: async () => {
         deleting.current = true;
         setBusy(true);
         let current: Entry | undefined;
         try {
-          for (const item of items) {
+          if (batch) {
+            await batch.run(rows => {
+              rows.forEach((row, i) => { if (row.state === 'completed') completed.add(items[i].path); });
+              deletionProgress = {
+                stage: permanent ? 'Deleting permanently…' : 'Moving to Trash…',
+                count: completed.size + ' of ' + items.length + (folders ? ' top-level items' : ' files') + ' completed',
+                percent: Math.floor(completed.size * 100 / items.length),
+              };
+            });
+          } else for (const item of items) {
             if (completed.has(item.path)) continue;
             current = item;
             const removing = forcePermanent || !!item.trashedAt;
@@ -821,7 +843,15 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
     if (operation.kind === 'rename' && (!operation.value.trim() || /[\\/\p{Cc}]/u.test(operation.value))) { setActionError('Enter a valid name without slashes.'); return; }
     operationLock.current = true; setBusy(true); setActionError('');
     try {
-      for (const entry of targets) {
+      if (serverFileWork && targets.length > 1 && (operation.kind === 'copy' || operation.kind === 'move')) {
+        pendingBatch.current ??= operationBatch(operation.kind, targets.map(entry => ({
+          path: entry.path, folder: entry.isFolder, identity: entry.identity, updated: entry.updatedAt,
+          trash: entry.trashedAt, destination: parentPath + '/' + entry.name,
+        })));
+        await pendingBatch.current.run(rows => rows.forEach((row,i) => {
+          if (row.state === 'completed') completedTargets.current.add(targets[i].path);
+        }));
+      } else for (const entry of targets) {
         if (completedTargets.current.has(entry.path)) continue;
         const replacement = pendingReplacements.current.get(entry.path);
         if (replacement) {
@@ -1050,10 +1080,10 @@ export function FileManager({ searchTerm, onSearchTermChange, publicOnly = false
           {dialog.entry && <p className="mb-3 wrap-break-word text-sm text-slate-600">{dialog.entries?.length ? dialog.entries.length + ' selected items' : dialog.entry.name}{dialog.entry.isFolder ? ' (including all contents)' : ''}</p>}
           {(dialog.kind === 'folder' || dialog.kind === 'rename') && <>
             <label htmlFor="file-action-name" className="mb-2 block text-sm font-medium text-slate-700">Name</label>
-            <input id="file-action-name" autoFocus disabled={busy || pendingPlans.current.size > 0 || pendingReplacements.current.size > 0 || completedTargets.current.size > 0} value={dialog.value} onChange={event => setDialog({ ...dialog, value: event.target.value })} className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-400" />
+            <input id="file-action-name" autoFocus disabled={busy || !!pendingBatch.current || pendingPlans.current.size > 0 || pendingReplacements.current.size > 0 || completedTargets.current.size > 0} value={dialog.value} onChange={event => setDialog({ ...dialog, value: event.target.value })} className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-400" />
           </>}
           {(dialog.kind === 'copy' || dialog.kind === 'restore') && <p className="text-sm text-slate-600">Destination: My Files{dialog.value ? ' / ' + dialog.value : ''}</p>}
-          {dialog.kind === 'move' && user && <FolderDestinationPicker owner={user.id} value={dialog.value} onChange={value => setDialog({ ...dialog, value })} sources={dialog.entries ?? (dialog.entry ? [dialog.entry] : [])} disabled={busy || pendingPlans.current.size > 0 || pendingReplacements.current.size > 0 || completedTargets.current.size > 0} />}
+          {dialog.kind === 'move' && user && <FolderDestinationPicker owner={user.id} value={dialog.value} onChange={value => setDialog({ ...dialog, value })} sources={dialog.entries ?? (dialog.entry ? [dialog.entry] : [])} disabled={busy || !!pendingBatch.current || pendingPlans.current.size > 0 || pendingReplacements.current.size > 0 || completedTargets.current.size > 0} />}
           {actionError && <p role="alert" className="mt-3 text-sm text-rose-700">{actionError}</p>}
           <div className="mt-6 flex justify-end gap-2"><button type="button" onClick={closeDialog} disabled={busy} className="rounded-xl px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100">Cancel</button><button disabled={busy} className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">{busy ? 'Working…' : 'Continue'}</button></div>
         </form>

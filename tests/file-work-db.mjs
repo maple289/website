@@ -270,4 +270,55 @@ await apply('20261214020000_verified_file_deletions');
  assert.equal(await admin('recover',{ids:[randomUUID()]}),0);
  assert.equal(await admin('recover',{ids:[saved.id]}),1);
  console.log('PASS Trash preview identity and exact authorized administrative recovery set');
+ await root();
+ await db.exec(`ALTER TABLE photos ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();
+ ALTER TABLE videos ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();`);
+ await apply('20261218020000_operation_batches');
+ const packet=randomUUID(), photos=[randomUUID(),randomUUID()];
+ for(const photo of photos) await query("INSERT INTO photos(id,owner_id,file_name) VALUES($1,$2,'test.jpg')",[photo,owner]);
+ const body=await one("(SELECT jsonb_agg(jsonb_build_object('id',id,'kind','photo','created',created_at)) FROM photos WHERE owner_id=$1)",[owner]);
+ const submit=(id,items,act='media')=>one('submit_operation_batch($1,$2,$3)',[id,act,JSON.stringify(items)]);
+ await login(other);
+ await assert.rejects(submit(packet,body),/unavailable/);
+ await login();
+ await submit(packet,body);
+ assert.equal(await submit(packet,body),packet);
+ await assert.rejects(submit(packet,body.slice(1)),/identity/);
+ const jobs=await one('operation_batch_status($1)',[packet]);
+ assert.equal(jobs.length,2);
+ await login(other);
+ assert.equal(await one('operation_batch_status($1)',[packet]),null);
+ await root();
+ for(const job of jobs){
+   const lease=randomUUID();
+   await query("UPDATE streamly_internal.file_work SET lease=$1,state='running',expires=now()+interval '1 minute' WHERE id=$2",[lease,job.id]);
+   await service();
+   await one('media_delete_step($1,$2)',[job.id,lease]);
+   await root();
+ }
+ await login();
+ assert.ok((await one('operation_batch_status($1)',[packet])).every(job=>job.state==='completed'));
+ assert.equal(await submit(packet,body),packet);
+ assert.ok((await query('select * from file_work_history()')).some(r=>r.file_work_history.batch===packet));
+ await root();
+ const removeId=randomUUID();
+ for (const name of ['tmpA','tmpB']) await query("INSERT INTO storage.objects(bucket_id,name) VALUES('users',$1)",[owner+'/files/'+name]);
+ const inputs=await one(`(SELECT jsonb_agg(jsonb_build_object('path',object_path,'identity',public_id,'updated',updated_at,'folder',false,'permanent',false))
+   FROM user_file_metadata WHERE owner_id=$1 AND object_path LIKE '%/tmp_')`,[owner]);
+ await login();
+ const stale=inputs.map(row=>({...row,destination:row.path+'-copy'}));
+ for(const action of ['copy','move']){
+   const transfer=randomUUID();
+   await db.exec('BEGIN');
+   await submit(transfer,stale,action);
+   assert.equal((await one('operation_batch_status($1)',[transfer])).length,2);
+   assert.equal(await submit(transfer,stale,action),transfer);
+   await db.exec('ROLLBACK');
+ }
+ await assert.rejects(submit(removeId,[inputs[0],{...inputs[1],identity:randomUUID()}],'remove'),/Item changed/);
+ assert.equal(await one('operation_batch_status($1)',[removeId]),null);
+ await submit(removeId,inputs,'remove');
+ assert.equal(await submit(removeId,inputs,'remove'),removeId);
+ assert.equal((await one('operation_batch_status($1)',[removeId])).length,2);
+ console.log('PASS atomic multi-root trash, wrong identity rollback, lost receipt replay, media lease completion and owner isolation');
 }catch(e){console.error(e.stack, e.where, e.position);process.exitCode=1;}finally{await db.close()}
