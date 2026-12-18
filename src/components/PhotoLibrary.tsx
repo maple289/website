@@ -21,10 +21,10 @@ import { StorageImage } from '@/components/StorageImage';
 import { PhotoUploadModal } from '@/components/PhotoUploadModal';
 import { EditPhotoModal } from '@/components/EditPhotoModal';
 import { PhotoViewer } from '@/components/PhotoViewer';
-import { GalleryError, GalleryToolbar } from '@/components/GalleryToolbar';
+import { FilteredGalleryEmpty, GalleryError, GalleryToolbar } from '@/components/GalleryToolbar';
 import { useAuth } from '@/hooks/useAuth';
 
-export function PhotoLibrary({ searchTerm }: { searchTerm: string }) {
+export function PhotoLibrary({ searchTerm, onClearSearch }: { searchTerm: string; onClearSearch?: () => void }) {
   const { user } = useAuth();
   const [membership, setMembership] = useState<Memberships>(new Map());
   const loadVersion = useRef(0);
@@ -80,7 +80,7 @@ export function PhotoLibrary({ searchTerm }: { searchTerm: string }) {
   const view = useGalleryView(photos, searchTerm, { owner: user?.id, kind: 'photo' });
   const albums = useGalleryAlbums(view, user?.id, 'photo', membership);
   const filteredPhotos = albums.visible;
-  const constrained = !!searchTerm || view.filter !== 'all' || albums.filter !== 'all';
+  const constrained = !!searchTerm.trim() || view.filter !== 'all' || albums.filter !== 'all';
   const selection = useMediaSelection(filteredPhotos.map(item => ({ kind: 'photo', item })),
     JSON.stringify([user?.id, searchTerm, view.sort, view.filter, albums.filter]));
 
@@ -110,7 +110,13 @@ export function PhotoLibrary({ searchTerm }: { searchTerm: string }) {
       {success && <div role="status" className="mb-5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">{success}</div>}
       {error && <GalleryError message={error} onRetry={() => void load()} />}
       {loading ? <div className="flex justify-center py-24"><Loader2 className="animate-spin text-blue-600" /></div> : !error && filteredPhotos.length === 0 ? (
-        <div className="mg-empty rounded-2xl border border-dashed py-24 text-center"><ImageIcon className="mx-auto mb-3 text-[#555]" size={38} /><p className="text-[#aaa]">{constrained ? 'No matching photos' : 'Your photo library is empty'}</p>{!constrained && <button onClick={() => { setDroppedFiles([]); setShowUpload(true); }} className="mx-auto mt-5 flex items-center gap-2 rounded-xl fluent-primary px-5 py-2.5 text-sm font-semibold"><Plus size={17} /> Upload photo</button>}</div>
+        <div className="mg-empty rounded-2xl border border-dashed py-24 text-center">
+          <ImageIcon className="mx-auto mb-3 text-[#555]" size={38} />
+          {constrained ? <FilteredGalleryEmpty media="photos" view={view} albums={albums} searchTerm={searchTerm} onClearSearch={onClearSearch} /> : <>
+            <p className="text-[#aaa]">Your photo library is empty</p>
+            <button onClick={() => { setDroppedFiles([]); setShowUpload(true); }} className="mx-auto mt-5 flex items-center gap-2 rounded-xl fluent-primary px-5 py-2.5 text-sm font-semibold"><Plus size={17} /> Upload photo</button>
+          </>}
+        </div>
       ) : (
         <div className="mg-grid" data-density={view.density}>
           {filteredPhotos.map((photo, index) => {

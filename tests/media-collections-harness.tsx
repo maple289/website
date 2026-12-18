@@ -58,9 +58,9 @@ function Harness() {
             {page === 'albums' ? (
               <AlbumLibrary search={query} />
             ) : page === 'video' ? (
-              <VideoLibrary searchTerm={query} />
+              <VideoLibrary searchTerm={query} onClearSearch={() => setQuery('')} />
             ) : (
-              <PhotoLibrary searchTerm={query} />
+              <PhotoLibrary searchTerm={query} onClearSearch={() => setQuery('')} />
             )}
           </main>
         </DeleteConfirmationProvider>

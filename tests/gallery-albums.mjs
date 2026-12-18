@@ -116,6 +116,9 @@ export async function testGalleryAlbums(page, base, owner, width) {
     await page.getByLabel('Search', { exact: true }).fill('Sun');
     assert.deepEqual(await filter.counts(),
       ['All Media (1)', 'Not in Albums (1)', 'In Albums (0)']);
+    await page.locator('.mg-empty').getByRole('button', { name: 'Reset filters', exact: true }).click();
+    assert.equal(await page.getByLabel('Search', { exact: true }).inputValue(), 'Sun');
+    assert.equal(await page.locator('.mg-card').count(), 1);
     await page.getByLabel('Search', { exact: true }).fill('');
     await button('2 albums for Lake').click();
     assert.equal(await dialog.getByRole('link', { name: 'Home' }).getAttribute('href'), '#/albums?id=' + albums[0].id);
@@ -138,6 +141,37 @@ export async function testGalleryAlbums(page, base, owner, width) {
     await button('Add and share').click();
     await button('Actions for Sun').waitFor({ state: 'hidden' });
     assert.deepEqual(links[kind][1], [0, 2]);
+    const empty = page.locator('.mg-empty');
+    const search = page.getByLabel('Search', { exact: true });
+    const showAll = empty.getByRole('button', { name: 'Show all ' + kind + 's', exact: true });
+    assert.match(await empty.innerText(), new RegExp('No ' + kind + 's outside albums'));
+    assert.ok(await showAll.evaluate(el => el.getBoundingClientRect().height >= 44 && el.getBoundingClientRect().right <= innerWidth));
+    if (width < 1100) await showAll.tap();
+    else await showAll.press('Enter');
+    await button('Actions for Sun').waitFor();
+    assert.equal(await filter.trigger.textContent(), 'All media');
+    assert.equal(await page.locator('.mg-card').count(), 3);
+    assert.equal(await empty.count(), 0);
+    await page.getByLabel('Sort media').selectOption('name');
+    await button('Compact gallery').click();
+    await filter.change('Not in Albums', 'Private');
+    await search.fill('missing');
+    assert.match(await empty.innerText(), new RegExp('No matching ' + kind + 's'));
+    await empty.getByRole('button', { name: 'Clear search', exact: true }).click();
+    assert.equal(await search.inputValue(), '');
+    assert.equal(await filter.trigger.textContent(), 'Private media · Not in albums');
+    assert.match(await empty.innerText(), new RegExp('No private ' + kind + 's outside albums'));
+    await showAll.click();
+    assert.equal(await filter.trigger.textContent(), 'All media');
+    assert.equal(await page.locator('.mg-card').count(), 3);
+    assert.equal(await page.getByLabel('Sort media').inputValue(), 'name');
+    assert.equal(await button('Compact gallery').getAttribute('aria-pressed'), 'true');
+    await button('Comfortable gallery').click();
+    await page.getByLabel('Sort media').selectOption('newest');
+    assert.deepEqual(await page.evaluate(key => ['albums', 'visibility'].map(group =>
+      localStorage.getItem('myhostage-gallery-' + group + ':' + key)), owner + ':' + kind), ['all', 'all']);
+    assert.equal(changes.length, before + 1);
+    console.log('PASS ' + kind + ' empty gallery after last album addition, filter reset and independent search clearing at ' + width);
     await filter.change('In Albums');
     for (const [n, name] of [[2, 'Team'], [1, 'Home']]) {
       await button(n + (n === 1 ? ' album' : ' albums') + ' for Sun').click();

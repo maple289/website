@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 export function galleryFilter(page) {
-  const trigger = page.getByRole('button', { name: /^Show / });
+  const trigger = page.locator('.mg-toolbar').getByRole('button', { name: /^Show / });
   const panel = page.getByRole('group', { name: 'Gallery filters' });
   const visibility = panel.getByRole('group', { name: 'Visibility' });
   const albums = panel.getByRole('group', { name: 'Album membership' });

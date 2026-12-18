@@ -28,3 +28,28 @@ export function GalleryToolbar({ title, scope, subtitle, view, albums, actions, 
 export function GalleryError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return <div className="mg-load-error" role="alert"><p>{message}</p><button onClick={onRetry}>Retry</button></div>;
 }
+
+export function FilteredGalleryEmpty({ media, view, albums, searchTerm, onClearSearch }: {
+  media: 'photos' | 'videos';
+  view: { filter: Filter; setFilter: (value: Filter) => void; searched: readonly unknown[] };
+  albums: GalleryAlbums;
+  searchTerm: string;
+  onClearSearch?: () => void;
+}) {
+  const searching = !!searchTerm.trim();
+  const visibility = view.filter === 'all' ? '' : view.filter + ' ';
+  const membership = albums.filter === 'none' ? ' outside albums' : albums.filter === 'in' ? ' in albums' : '';
+  const message = searching ? `No matching ${media}` : `No ${visibility}${media}${membership}`;
+  const resetFilters = () => {
+    view.setFilter('all');
+    if (albums.enabled) albums.setFilter('all');
+  };
+  return <>
+    <p role="status" className="text-base font-medium text-slate-700">{message}</p>
+    <div className="mt-5 flex flex-wrap justify-center gap-2 px-3">
+      {searching && onClearSearch && <button type="button" className="mg-upload fluent-primary" onClick={onClearSearch}>Clear search</button>}
+      {!searching && <button type="button" className="mg-upload fluent-primary" onClick={resetFilters}>Show all {media}</button>}
+      {searching && view.searched.length > 0 && <button type="button" className="mg-upload fluent-secondary border" onClick={resetFilters}>Reset filters</button>}
+    </div>
+  </>;
+}

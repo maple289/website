@@ -18,10 +18,10 @@ import { UploadModal } from '@/components/UploadModal';
 import { EditVideoModal } from '@/components/EditVideoModal';
 import { VideoPlayer } from '@/components/VideoPlayer';
 import { MediaVideoCard } from '@/components/MediaVideoCard';
-import { GalleryError, GalleryToolbar } from '@/components/GalleryToolbar';
+import { FilteredGalleryEmpty, GalleryError, GalleryToolbar } from '@/components/GalleryToolbar';
 import { useAuth } from '@/hooks/useAuth';
 
-export function VideoLibrary({ searchTerm }: { searchTerm: string }) {
+export function VideoLibrary({ searchTerm, onClearSearch }: { searchTerm: string; onClearSearch?: () => void }) {
   const { user } = useAuth();
   const [membership, setMembership] = useState<Memberships>(new Map());
   const loadVersion = useRef(0);
@@ -86,7 +86,7 @@ export function VideoLibrary({ searchTerm }: { searchTerm: string }) {
   const view = useGalleryView(videos, searchTerm, { owner: user?.id, kind: 'video' });
   const albums = useGalleryAlbums(view, user?.id, 'video', membership);
   const filteredVideos = albums.visible;
-  const constrained = !!searchTerm || view.filter !== 'all' || albums.filter !== 'all';
+  const constrained = !!searchTerm.trim() || view.filter !== 'all' || albums.filter !== 'all';
   const selection = useMediaSelection(filteredVideos.map(item => ({ kind: 'video', item })),
     JSON.stringify([user?.id, searchTerm, view.sort, view.filter, albums.filter]));
 
@@ -120,9 +120,11 @@ export function VideoLibrary({ searchTerm }: { searchTerm: string }) {
       ) : !error && filteredVideos.length === 0 ? (
         <div className="mg-empty rounded-2xl border border-dashed py-20 text-center">
           <Library className="mx-auto mb-3 text-[#555]" size={36} />
-          <p className="text-base font-medium text-[#aaa]">{constrained ? 'No matching videos' : 'Your library is empty'}</p>
-          <p className="mt-1 text-sm text-[#888]">{constrained ? 'Try a different search or filter.' : 'Upload your first video to get started.'}</p>
-          {!constrained && <button onClick={() => { setDroppedFiles([]); setShowUpload(true); }} className="mt-5 flex items-center gap-2 rounded-xl fluent-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 mx-auto"><Plus size={18} /> Upload video</button>}
+          {constrained ? <FilteredGalleryEmpty media="videos" view={view} albums={albums} searchTerm={searchTerm} onClearSearch={onClearSearch} /> : <>
+            <p className="text-base font-medium text-[#aaa]">Your library is empty</p>
+            <p className="mt-1 text-sm text-[#888]">Upload your first video to get started.</p>
+            <button onClick={() => { setDroppedFiles([]); setShowUpload(true); }} className="mt-5 flex items-center gap-2 rounded-xl fluent-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 mx-auto"><Plus size={18} /> Upload video</button>
+          </>}
         </div>
       ) : (
         <div className="mg-grid" data-density={view.density}>
