@@ -3,10 +3,10 @@ import { mediaTypeError, validateMediaFile } from '@/lib/mediaValidation';
 import { TaskModal } from '@/components/TaskModal';
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
-import { uploadPhoto, uploadVideo } from '@/lib/mediaUploads';
+import { PendingTransfer, type UploadPhase, uploadPhoto, uploadVideo } from '@/lib/mediaUploads';
 import type { MediaGroup } from '@/hooks/useMediaGroups';
 
-type Item = { file: File; status: 'Waiting' | 'Validating' | 'Uploading' | 'Processing' | 'Completed' | 'Failed'; progress: number; message?: string };
+type Item = { file: File; status: 'Waiting' | 'Paused' | UploadPhase | 'Completed' | 'Failed'; progress: number; message?: string };
 export function BatchUploadModal({ files, kind, visibility, group, onClose, onItemUploaded }: {
   files: File[]; kind: 'video' | 'photo'; visibility: 'private' | 'public'; group?: MediaGroup | null; onClose: () => void; onItemUploaded?: () => void;
 }) {
@@ -14,7 +14,7 @@ export function BatchUploadModal({ files, kind, visibility, group, onClose, onIt
   const [items, setItems] = useState<Item[]>(() => files.map((file) => { const error = mediaTypeError(file, kind); return { file, status: error ? 'Failed' : 'Waiting', progress: 0, message: error ?? undefined }; }));
   const started = useRef(false);
   const refresh = useRef(onItemUploaded); refresh.current = onItemUploaded;
-  const active = items.some((item) => !['Completed','Failed', ...(kind === 'video' ? ['Processing'] : [])].includes(item.status));
+  const active = items.some((item) => !['Completed','Failed','Paused', ...(kind === 'video' ? ['Processing'] : [])].includes(item.status));
   useEffect(() => {
     if (started.current) return;
     started.current = true;
@@ -27,7 +27,7 @@ export function BatchUploadModal({ files, kind, visibility, group, onClose, onIt
         try {
           if (!user) throw new Error('Please sign in to upload.');
           await validateMediaFile(file, kind);
-          const options = { file, user, fileName: file.name.replace(/\.[^.]+$/, ''), visibility, groupId: group?.id, onProgress: (progress: number) => update(index, { progress }), onPhase: (status: 'Validating' | 'Uploading' | 'Processing') => update(index, { status }) };
+          const options = { file, user, fileName: file.name.replace(/\.[^.]+$/, ''), visibility, groupId: group?.id, onProgress: (progress: number) => update(index, { progress }), onPhase: (status: UploadPhase) => update(index, { status }) };
           let warning: string | null | undefined;
           if (kind === 'photo') warning = await uploadPhoto(options);
           else {
@@ -36,7 +36,9 @@ export function BatchUploadModal({ files, kind, visibility, group, onClose, onIt
           update(index, { status: kind === 'video' ? 'Processing' : 'Completed', progress: kind === 'video' ? 95 : 100, message: kind === 'video' ? 'Processing on the server. You can continue browsing.' : warning ?? undefined });
           if (refresh.current) refresh.current();
           else window.dispatchEvent(new CustomEvent('media-uploaded', { detail: kind }));
-        } catch (cause) { update(index, { status: 'Failed', message: friendlyError(cause, 'Upload failed. Please try again.') }); }
+        } catch (cause) {
+          if (cause instanceof PendingTransfer) { update(index, { status: 'Paused', message: cause.message }); continue; }
+          update(index, { status: 'Failed', message: friendlyError(cause, 'Upload failed. Please try again.') }); }
       }
     };
     void Promise.all([worker(), worker()]);

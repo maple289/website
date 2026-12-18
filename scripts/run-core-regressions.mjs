@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 const suites = [
   'tests/operation-errors.mjs', 'tests/file-work-db.mjs',
+  'tests/gallery-pages-db.mjs',
   'tests/media-albums-db.mjs', 'tests/media-album-storage-db.mjs', 'tests/temporary-album-link.mjs',
   'tests/folder-uploads.mjs',
   'tests/folder-uploads-db.mjs',

@@ -6,7 +6,7 @@ import { BatchUploadModal } from '@/components/BatchUploadModal';
 import { useRef, useState } from 'react';
 import { Globe, Image as ImageIcon, Loader2, Lock, Upload, X } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { uploadPhoto } from '@/lib/mediaUploads';
+import { PendingTransfer, uploadPhoto } from '@/lib/mediaUploads';
 import type { MediaGroup } from '@/hooks/useMediaGroups';
 
 type PhotoUploadModalProps = {
@@ -27,6 +27,7 @@ export function PhotoUploadModal({ onClose, onUploaded, initialFiles, onItemUplo
   const [visibility, setVisibility] = useState<'private' | 'public'>('private');
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [waiting, setWaiting] = useState('');
   const [phase, setPhase] = useState('Uploading');
   const [progress, setProgress] = useState(0);
   const [previewFailed, setPreviewFailed] = useState(false);
@@ -65,12 +66,16 @@ export function PhotoUploadModal({ onClose, onUploaded, initialFiles, onItemUplo
       return;
     }
 
+    if (waiting) return;
     pending.current = true; setUploading(true); setError(null);
     try {
       await uploadPhoto({ file, user, fileName, visibility, groupId: group?.id, onProgress: setProgress, onPhase: setPhase });
       if (!onItemUploaded) window.dispatchEvent(new CustomEvent('media-uploaded', { detail: 'photo' }));
       onUploaded();
-    } catch (cause) { setError(friendlyError(cause, 'Upload failed.')); }
+    } catch (cause) {
+      if (cause instanceof PendingTransfer) setWaiting(cause.message);
+      else setError(friendlyError(cause, 'Upload failed.'));
+    }
     finally { pending.current = false; setUploading(false); }
   };
 
@@ -131,10 +136,11 @@ export function PhotoUploadModal({ onClose, onUploaded, initialFiles, onItemUplo
             </>
           )}
 
+          {waiting && <p role="status" className="mb-4 text-sm text-amber-300 wrap-anywhere">{waiting}</p>}
           {error && <div className="mb-4 rounded-lg border border-[#ff3d46]/30 bg-[#ff3d46]/10 px-4 py-3 text-sm text-[#ff8a90]">{error}</div>}
           <div className="flex gap-3">
             <button type="button" disabled={uploading} onClick={close} className="h-11 flex-1 rounded-xl border border-[#3a3a3a] text-sm font-medium text-[#ccc] hover:bg-[#272727]">Cancel</button>
-            <button type="submit" disabled={!file || uploading} className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#ff3d46] text-sm font-semibold text-white disabled:opacity-60">
+            <button type="submit" disabled={!!waiting || !file || uploading} className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#ff3d46] text-sm font-semibold text-white disabled:opacity-60">
               {uploading ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} {uploading ? (phase === 'Uploading' ? `Uploading ${progress}%` : phase) + '…' : 'Upload'}
             </button>
           </div>

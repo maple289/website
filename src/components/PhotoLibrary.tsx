@@ -1,3 +1,4 @@
+import { UploadRecovery } from './UploadRecovery';
 import { useGalleryPage } from '@/hooks/useGalleryPage';
 import { GalleryAlbumDialog, AlbumBadge } from './GalleryAlbums';
 import { BulkMediaActions } from './BulkMediaActions';
@@ -55,6 +56,7 @@ export function PhotoLibrary({ searchTerm, onClearSearch }: { searchTerm: string
       <GalleryToolbar title="My Photos" scope="Personal & Shared Library" subtitle={`${total} ${total === 1 ? 'photo' : 'photos'} · Your uploads and photos shared with you or your groups.`} view={view} albums={albums} allowFilter actions={<><SelectButton selection={selection}/>
         <button onClick={() => { setDroppedFiles([]); setShowUpload(true); }} className="fluent-primary mg-upload"><Upload size={18} />Upload photo</button>
       </>} />
+      {user && <UploadRecovery kind="photo" owner={user.id} />}
       {albums.task && <GalleryAlbumDialog task={albums.task} albums={albums.card(albums.task.rows[0])}
         close={() => albums.setTask(undefined)} saved={() => { albums.setTask(undefined); void load(true); }} />}
       <BulkMediaActions selection={selection} deleted={done=>setPhotos(prev=>prev.filter(p=>!done.has('photo:'+p.id)))} refresh={() => load(true)}/>

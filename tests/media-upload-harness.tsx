@@ -1,3 +1,4 @@
+import { UploadRecovery } from '@/components/UploadRecovery';
 /* eslint-disable react-refresh/only-export-components -- Standalone regression entry. */
 import '@/components/MediaGallery.css';
 import '@/components/FluentTheme.css';
@@ -24,6 +25,6 @@ function Harness(){
  const kind=new URLSearchParams(location.search).get('kind')==='video'?'video':'photo';
  const [open,setOpen]=useState(false),[files,setFiles]=useState<File[]|undefined>(),[completed,setCompleted]=useState(0);
  const Modal=kind==='video'?UploadModal:PhotoUploadModal;
- return <div className="fluent-app"><AuthContext.Provider value={auth}><DeleteConfirmationProvider><FileDropArea enabled={!open} mediaKind={kind} onFiles={f=>{setFiles(f);setOpen(true)}}><button onClick={()=>{setFiles(undefined);setOpen(true)}}>Open Upload</button><p data-testid="completed">{completed}</p><div data-testid="drop" style={{height:200}}>Drop here</div></FileDropArea>{open&&<Modal initialFiles={files} onClose={()=>setOpen(false)} onUploaded={()=>{setCompleted(v=>v+1);setOpen(false)}} onItemUploaded={()=>setCompleted(v=>v+1)}/>}</DeleteConfirmationProvider></AuthContext.Provider></div>;
+ return <div className="fluent-app"><AuthContext.Provider value={auth}><DeleteConfirmationProvider>{location.search.includes('recovery') && <UploadRecovery owner={user.id} kind={kind}/>}<FileDropArea enabled={!open} mediaKind={kind} onFiles={f=>{setFiles(f);setOpen(true)}}><button onClick={()=>{setFiles(undefined);setOpen(true)}}>Open Upload</button><p data-testid="completed">{completed}</p><div data-testid="drop" style={{height:200}}>Drop here</div></FileDropArea>{open&&<Modal initialFiles={files} onClose={()=>setOpen(false)} onUploaded={()=>{setCompleted(v=>v+1);setOpen(false)}} onItemUploaded={()=>setCompleted(v=>v+1)}/>}</DeleteConfirmationProvider></AuthContext.Provider></div>;
 }
 createRoot(document.getElementById('root')!).render(<Harness/>);

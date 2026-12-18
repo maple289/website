@@ -166,4 +166,43 @@ try {
    ['user-images','configured/images/'+owner+'/video-previews/'+deleted+'/preview.webp']])
    await assert.rejects(upload(bucket,path),/deletion has been requested/,'A delayed worker upload must not resurrect deleted video bytes');
  console.log('PASS wrong-layout/unverified outputs never publish; failed-job cleanup targets only its unpublished outputs; retry retains the exact input location; final-identity changes block source cleanup');
+ await root();
+ await migration('20261218030000_media_intents.sql');
+ const setup=async(preview=0)=>{
+   const id=randomUUID();
+   await actor();
+   const [{dest}]=await sql("SELECT prepare_media_upload($1,'video',null,$2) dest",[id,JSON.stringify({file_name:'Synthetic',visibility:'private',bytes:10,preview_bytes:preview,digest:'a'.repeat(64)})]);
+   return {id,...dest};
+ };
+ const accept=async()=>{
+   await actor(owner,'service_role');
+   return (await sql('select accept_media_intents() n'))[0].n;
+ };
+ const status=async (id,user=owner)=>{
+   await actor(user);
+   return (await sql("SELECT x->>'status' state FROM media_intent_status($1) x",[id]))[0]?.state;
+ };
+ const interrupted=await setup(10);
+ await assert.rejects(sql('select accept_media_intents()'),/permission denied/);
+ await upload(interrupted.bucket,interrupted.prefix+'/source');
+ assert.equal(await accept(),0);
+ assert.equal(await status(interrupted.id),'missing_preview');
+ assert.equal(await status(interrupted.id,other),undefined);
+ await actor();await upload(interrupted.bucket,interrupted.prefix+'/preview');
+ assert.equal(await status(interrupted.id),'received');
+ assert.equal(await accept(),1);
+ assert.equal(await accept(),0);
+ await root();
+ assert.equal((await sql('SELECT id FROM media_upload_jobs WHERE id=$1',[interrupted.id])).length,1);
+ const stopped=await setup();
+ await upload(stopped.bucket,stopped.prefix+'/source');
+ await sql('select cancel_media_intent($1)',[stopped.id]);
+ assert.equal(await accept(),0);
+ assert.equal(await status(stopped.id),'cancelled');
+ await assert.rejects(queue(stopped.id));
+ const partial=await setup();
+ await sql("INSERT INTO storage.objects(bucket_id,name,metadata) VALUES($1,$2,jsonb_build_object('size',5))",[partial.bucket,partial.prefix+'/source']);
+ assert.equal(await accept(),0);
+ assert.equal(await status(partial.id),'waiting');
+ console.log('PASS no browser enqueue, required preview, lost final response, duplicate poll, isolation, cancellation and partial object');
 } finally {await db.close();}

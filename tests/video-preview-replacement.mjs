@@ -35,7 +35,11 @@ async function fixture(width = 1440) {
     const request = route.request(), url = new URL(request.url()), path = url.pathname;
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' } });
     if (path.endsWith('/rpc/get_storage_base_path')) return route.fulfill({ json: 'configured-images' });
-    if (path.endsWith('/rpc/reserve_media_upload')) return route.fulfill({ json: { bucket: 'media-staging', prefix: owner+'/'+request.postDataJSON().p_id } });
+    if (path.endsWith('/rpc/prepare_media_upload')) {
+      const body = request.postDataJSON(); state.queues++;
+      assert.equal(body.p_kind,'preview'); assert.equal(body.p_video, videoId);
+      return route.fulfill({ json: { bucket: 'media-staging', prefix: owner+'/'+request.postDataJSON().p_id } });
+    }
     if (path.endsWith('/functions/v1/serve-shared-image')) return url.searchParams.has('access')
       ? route.fulfill({ contentType: 'image/png', body: png })
       : route.fulfill({ json: { url: url.origin+'/functions/v1/serve-shared-image?access=fixture' } });
@@ -58,17 +62,17 @@ async function fixture(width = 1440) {
       if (state.failUpload) return route.fulfill({ status: 503, json: { message: 'Fixture unavailable' } });
       return route.fulfill({ json: { Key: 'media-staging/' + owner + '/source' } });
     }
-    if (path.endsWith('/functions/v1/queue-media-upload')) {
-      const body = request.postDataJSON(); state.queues++;
-      assert.equal(body.kind, 'preview'); assert.equal(body.target_video_id, videoId);
-      assert.ok(state.uploads > 0); return route.fulfill({ status: 202, json: { id: body.id, status: 'queued' } });
+    if (path.endsWith('/rpc/media_intent_status')) {
+      assert.ok(state.uploads > 0);
+      if (state.failUpload) return route.fulfill({json:[{status:'waiting'}]});
+      return route.fulfill({json:[{status:'ready', result:{path:newPath}}]});
     }
     if (path.endsWith('/media_upload_jobs')) return route.fulfill({ json: { status: 'complete', error: null, result: { path: newPath } } });
     if (path.endsWith('/videos') && request.method() === 'PATCH') {
       const body = request.postDataJSON(); state.updates++;
       assert.equal(body.preview_path, newPath); assert.equal(body.preview_url, null);
       assert.equal(body.visibility, 'private'); assert.equal(state.removals.length, 0);
-      assert.equal(state.queues, 1); state.preview = body.preview_path;
+      assert.equal(state.queues, state.uploads); state.preview = body.preview_path;
       return route.fulfill({ json: { id: videoId } });
     }
     if (path.endsWith('/storage/v1/object/user-images') && request.method() === 'DELETE') {
@@ -152,7 +156,7 @@ try {
     state.failUpload = false;
     await dialog.getByRole('button', { name: 'Replace preview', exact: true }).click();
     await saved(page);
-    assert.equal(state.uploads, 2); assert.equal(state.queues, 1); assert.equal(state.updates, 1);
+    assert.equal(state.uploads, 2); assert.equal(state.queues, 2); assert.equal(state.updates, 1);
     pass((fromPicture ? 'From picture' : 'Captured frame') + ': failed upload preserves original preview and draft; retry succeeds in the same confirmation');
     await context.close();
   }

@@ -338,6 +338,11 @@ def main():
                 control=api('POST','/rest/v1/rpc/library_worker_control',json={})
                 if not isinstance(control,dict): raise ValueError('Worker control is unavailable')
                 draining=control['pause_media_claims'] or control['pause_library_writes']
+                if not draining:
+                    try:
+                        api('POST','/rest/v1/rpc/accept_media_intents',json={})
+                    except Exception as cause:
+                        LOG.error(json.dumps({'operation':'accept_media_intents','type':type(cause).__name__}))
                 if len(active)<2 and not draining:
                     jobs=api('POST','/rest/v1/rpc/claim_media_uploads',json={'p_limit':2-len(active)})
                     for job in jobs or []: active.add(pool.submit(process,job))

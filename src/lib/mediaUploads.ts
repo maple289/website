@@ -4,7 +4,8 @@ import { supabase } from '@/lib/supabase';
 import { dataUrlToBlob } from '@/lib/imageStorage';
 import { validateMediaFile } from '@/lib/mediaValidation';
 import { uploadFailureMessage } from '@/lib/uploadErrors';
-type Options = { file: File; user: { id: string; email?: string }; fileName: string; visibility: 'private' | 'public'; groupId?: string; onProgress: (value: number) => void; previewImage?: string | null; onPhase?: (phase: 'Validating' | 'Uploading' | 'Processing') => void };
+export type UploadPhase = 'Validating' | 'Uploading' | 'Processing' | 'Waiting for connection' | 'Upload received' | 'Ready';
+type Options = { file: File; user: { id: string; email?: string }; fileName: string; visibility: 'private' | 'public'; groupId?: string; onProgress: (value: number) => void; previewImage?: string | null; onPhase?: (phase: UploadPhase) => void };
 type StagingBucket = 'media-staging' | 'staging';
 
 export async function uploadObject(bucket: string, path: string, file: Blob, mimeType: string, onProgress: (value: number) => void, signal?: AbortSignal): Promise<{ error: { message: string; status?: number } | null }> {
@@ -69,61 +70,105 @@ async function validatedUpload(options: Options, kind: 'video' | 'photo' | 'prev
   const previewBlob = options.previewImage && kind === 'video' ? await dataUrlToBlob(options.previewImage) : null;
   if (previewBlob) await validateMediaFile(new File([previewBlob], 'preview.webp', { type: previewBlob.type }), 'photo');
   const id = crypto.randomUUID();
-  const { data: reservation, error: reservationError } = await supabase.rpc('reserve_media_upload', {
+  const { data: destination, error } = await supabase.rpc('prepare_media_upload', {
     p_id: id, p_kind: kind, p_video: targetVideoId ?? null,
+    p_options: {
+      file_name: fileName.trim(), visibility: options.groupId ? 'private' : visibility,
+      group_id: options.groupId, bytes: file.size, preview_bytes: previewBlob?.size ?? 0,
+      digest: await fileDigest(file),
+    },
   });
-  if (reservationError) throw new Error(reservationError.message);
-  if (!reservation || !['media-staging','staging'].includes(reservation.bucket)
-    || reservation.prefix !== (reservation.bucket === 'staging' ? 'uploads/' : '') + user.id + '/' + id) {
-    throw new Error('Upload storage is unavailable. Refresh the page and try again.');
+  if (error) throw new Error(error.message);
+  const intent = { ...destination, id } as UploadIntent;
+  checkDestination(intent, user.id);
+  window.dispatchEvent(new Event('media-intent'));
+  onPhase?.('Uploading');
+  // Stage the optional cover first. A resumed source never needs a generated
+  // cover to be reconstructed from browser state.
+  if (previewBlob) {
+    const result = await uploadObject(intent.bucket, intent.prefix + '/preview', previewBlob, previewBlob.type, () => {});
+    if (result.error) throw new Error(result.error.message);
   }
-  const bucket = reservation.bucket as StagingBucket, prefix = reservation.prefix as string;
-  let queued = false;
-  let enqueueAttempted = false;
-  const paths: string[] = [];
+  let transferError: unknown;
   try {
-    onPhase?.('Uploading');
-    if (file.size > 6 * 1024 * 1024) await uploadLargeFile(file, bucket, prefix + '/source', file.type, pct => onProgress(Math.round(pct*.9)));
-    else {
-      const { error } = await uploadObject(bucket, prefix + '/source', file, file.type, pct => onProgress(Math.round(pct*.9)));
-      if (error) throw new Error(error.message);
+    await sendSource(file, intent, user.id, pct => onProgress(Math.round(pct * .9)));
+  } catch (cause) { transferError = cause; }
+  onProgress(95);
+  for (let attempt = 0; ; attempt++) {
+    const { data, error: statusError } = await Promise.resolve(supabase.rpc('media_intent_status', {p_id:id}))
+      .catch(() => ({data:null,error:true}));
+    const job = data?.[0];
+    if (statusError || !job) {
+      onPhase?.('Waiting for connection');
+    } else if (job.status === 'ready') {
+      onProgress(100); onPhase?.('Ready');
+      if (kind === 'video') window.dispatchEvent(new CustomEvent('media-processing', { detail: 'video' }));
+      return job.result ?? { id };
+    } else if (job.status === 'received' || job.status === 'processing') {
+      onPhase?.(job.status === 'received' ? 'Upload received' : 'Processing');
+      if (kind === 'video') {
+        window.dispatchEvent(new CustomEvent('media-processing', { detail: 'video' }));
+        return { id };
+      }
+    } else if (job.status === 'waiting' || job.status === 'missing_preview') {
+      if (transferError && attempt >= 2) {
+        if (kind === 'preview') throw transferError;
+        throw new PendingTransfer(id);
+      }
+      onPhase?.('Waiting for connection');
+    } else {
+      throw new Error(job.error || 'Upload ' + job.status + '. Check your gallery.');
     }
-    paths.push(prefix + '/source');
-    if (previewBlob) {
-      const { error } = await uploadObject(bucket, prefix + '/preview', previewBlob, previewBlob.type, () => {});
-      if (error) throw new Error(error.message);
-      paths.push(prefix + '/preview');
-    }
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) throw new Error('Please sign in again to upload.');
-    enqueueAttempted = true;
-    const response = await fetch(import.meta.env.VITE_SUPABASE_URL + '/functions/v1/queue-media-upload', {
-      method: 'POST', headers: { 'Content-Type':'application/json', apikey: import.meta.env.VITE_SUPABASE_ANON_KEY ?? '', Authorization:'Bearer '+session.access_token },
-      body: JSON.stringify({ id, kind, file_name:fileName.trim(), visibility: options.groupId ? 'private' : visibility, group_id: options.groupId, has_preview:!!options.previewImage, target_video_id:targetVideoId }),
-    });
-    // An ambiguous network failure may have queued the job. Never remove its
-    // input unless the backend explicitly rejected it.
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) { if (response.status < 500) enqueueAttempted = false; throw new Error(result.error || 'Could not start media validation.'); }
-    queued = true;
-    onProgress(95); onPhase?.('Processing');
-    if (kind === 'video') {
-      window.dispatchEvent(new CustomEvent('media-processing', { detail: 'video' }));
-      return { id }; // Durable server job continues after the dialog/page closes.
-    }
-    const deadline = Date.now() + 2 * 60 * 60 * 1000;
-    while (Date.now() < deadline) {
-      await new Promise(resolve => window.setTimeout(resolve,1500));
-      const {data,error} = await supabase.from('media_upload_jobs').select('status,error,result').eq('id',id).single();
-      if (error) throw new Error('Upload received, but processing status is unavailable. Check your gallery before retrying.');
-      if (data.status === 'error') throw new Error(data.error || 'This file could not be decoded.');
-      if (data.status === 'complete') { onProgress(100); return data.result ?? {}; }
-    }
-    throw new Error('Processing is taking longer than expected. Check your gallery before uploading this file again.');
-  } catch (error) {
-    if (!queued && !enqueueAttempted && paths.length) await supabase.storage.from(bucket).remove(paths);
-    throw error;
+    if (attempt >= 4 && (!job || statusError || job.status === 'waiting' || job.status === 'missing_preview')) throw new PendingTransfer(id);
+    await new Promise(resolve => window.setTimeout(resolve,1500));
   }
+}
+
+export class PendingTransfer extends Error {
+  constructor(id: string) {
+    super('Waiting for connection. Check upload ' + id + ' in your library before retrying.');
+  }
+}
+
+export type UploadIntent = {
+  id: string; bucket: StagingBucket; prefix: string; name: string; bytes: string;
+  digest: string; kind: 'video' | 'photo'; status: string; error?: string;
+};
+
+// Hash every byte with bounded memory, including same-size, same-name files.
+async function fileDigest(file: File) {
+  const chunks: Uint8Array[] = [];
+  const block = 6 * 1024 * 1024;
+  for (let offset = 0; offset < file.size; offset += block) {
+    const data = await file.slice(offset,offset+block).arrayBuffer();
+    chunks.push(new Uint8Array(await crypto.subtle.digest('SHA-256',data)));
+  }
+  const hashes = new Uint8Array(chunks.length * 32);
+  chunks.forEach((part,i) => hashes.set(part,i*32));
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',hashes));
+  return Array.from(digest, b => b.toString(16).padStart(2,'0')).join('');
+}
+
+function checkDestination(intent: UploadIntent, owner: string) {
+  if (!['media-staging','staging'].includes(intent.bucket)
+    || intent.prefix !== (intent.bucket === 'staging' ? 'uploads/' : '') + owner + '/' + intent.id) {
+    throw new Error('Upload destination unavailable. Refresh your gallery.');
+  }
+}
+
+async function sendSource(file: File, intent: UploadIntent, owner: string, progress: (pct:number)=>void) {
+  checkDestination(intent, owner);
+  const path = intent.prefix + '/source';
+  if (file.size > 6 * 1024 * 1024) return uploadLargeFile(file, intent.bucket, path, file.type, progress);
+  const { error } = await uploadObject(intent.bucket, path, file, file.type, progress);
+  if (error) throw new Error(error.message);
+}
+
+export async function resumeMedia(file: File, intent: UploadIntent, owner: string, progress: (pct:number)=>void) {
+  if (intent.status !== 'waiting' || file.size !== Number(intent.bytes) || await fileDigest(file) !== intent.digest)
+    throw new Error('Choose the same original file to resume.');
+  await validateMediaFile(file,intent.kind);
+  await sendSource(file, intent, owner, progress);
 }
 export async function uploadVideo(options: Options) { await validatedUpload(options,'video'); }
 export async function uploadPhoto(options: Options): Promise<null> { await validatedUpload(options,'photo'); return null; }
@@ -150,7 +195,25 @@ async function uploadLargeFile(
     : new URL('/storage/v1/upload/resumable', parsedSupabaseUrl).toString();
 
   await new Promise<void>((resolve, reject) => {
+    const key = 'media-tus:' + storageEndpoint + ':' + bucket + ':' + bucketPath;
+    let previous: string | null = null;
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved && approvedSession(saved,storageEndpoint,parsedSupabaseUrl.origin)) {
+        const encoded = saved.split('/').pop()!;
+        const identity = atob(encoded.replace(/-/g,'+').replace(/_/g,'/'));
+        const expected = bucket + '/' + bucketPath + '/';
+        if (identity.startsWith(expected) && /^[a-f0-9-]{36}$/i.test(identity.slice(expected.length))) previous = saved;
+      }
+    } catch { /* No usable session for this exact object. */ }
     const upload = new tus.Upload(file, {
+      // tus-js-client reconciles Upload-Offset by HEAD before sending any PATCH.
+      uploadUrl: previous ?? undefined,
+      onUploadUrlAvailable: () => {
+        if (upload.url && approvedSession(upload.url,storageEndpoint,parsedSupabaseUrl.origin)) {
+          try { localStorage.setItem(key,upload.url); } catch { /* current tab only */ }
+        }
+      },
       endpoint: storageEndpoint,
       retryDelays: [0, 3000, 5000, 10000, 20000],
       storeFingerprintForResuming: false,
@@ -177,7 +240,10 @@ async function uploadLargeFile(
       onProgress: (bytesUploaded, bytesTotal) => {
         onProgress?.(Math.round((bytesUploaded / bytesTotal) * 100));
       },
-      onSuccess: () => resolve(),
+      onSuccess: () => {
+        try { localStorage.removeItem(key); } catch { /* no saved session */ }
+        resolve();
+      },
     });
     upload.start();
   });

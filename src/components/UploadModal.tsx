@@ -7,7 +7,7 @@ import { useRef, useState } from 'react';
 import { Film, Loader as Loader2, Lock, Globe, Upload, X, Image as ImageIcon, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { isSupportedImage } from '@/lib/imageStorage';
-import { uploadVideo } from '@/lib/mediaUploads';
+import { PendingTransfer, uploadVideo } from '@/lib/mediaUploads';
 import type { MediaGroup } from '@/hooks/useMediaGroups';
 
 
@@ -31,6 +31,7 @@ export function UploadModal({ onClose, onUploaded, initialFiles, onItemUploaded,
   const [visibility, setVisibility] = useState<'private' | 'public'>('private');
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [waiting, setWaiting] = useState('');
   const [phase, setPhase] = useState('Uploading');
   const [uploadProgress, setUploadProgress] = useState(0);
   const [dragOver, setDragOver] = useState(false);
@@ -112,13 +113,17 @@ export function UploadModal({ onClose, onUploaded, initialFiles, onItemUploaded,
       return;
     }
 
+    if (waiting) return;
     pending.current = true; setUploading(true);
     setUploadProgress(0);
     try {
       await uploadVideo({ file, user, fileName, visibility, groupId: group?.id, previewImage, onProgress: setUploadProgress, onPhase: setPhase });
       if (!onItemUploaded) window.dispatchEvent(new CustomEvent('media-uploaded', { detail: 'video' }));
       onUploaded();
-    } catch (cause) { setError(friendlyError(cause, 'Upload failed.')); }
+    } catch (cause) {
+      if (cause instanceof PendingTransfer) setWaiting(cause.message);
+      else setError(friendlyError(cause, 'Upload failed.'));
+    }
     finally { pending.current = false; setUploading(false); }
   };
 
@@ -222,6 +227,7 @@ export function UploadModal({ onClose, onUploaded, initialFiles, onItemUploaded,
             </>
           )}
 
+          {waiting && <p role="status" className="mb-4 text-sm text-amber-300 wrap-anywhere">{waiting}</p>}
           {error && <div className="mb-4 rounded-lg border border-[#ff3d46]/30 bg-[#ff3d46]/10 px-4 py-3 text-sm text-[#ff8a90]">{error}</div>}
 
           {uploading && uploadProgress > 0 && (
@@ -234,7 +240,7 @@ export function UploadModal({ onClose, onUploaded, initialFiles, onItemUploaded,
 
           <div className="flex gap-3">
             <button type="button" disabled={uploading} onClick={close} className="h-11 flex-1 rounded-xl border border-[#3a3a3a] text-sm font-medium text-[#ccc] transition hover:bg-[#272727]">Cancel</button>
-            <button type="submit" disabled={!file || uploading} className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#ff3d46] text-sm font-semibold text-white transition hover:bg-[#ff5962] disabled:opacity-60">
+            <button type="submit" disabled={!!waiting || !file || uploading} className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#ff3d46] text-sm font-semibold text-white transition hover:bg-[#ff5962] disabled:opacity-60">
               {uploading ? <><Loader2 size={16} className="animate-spin" /> {phase === 'Uploading' ? `Uploading ${uploadProgress}%…` : phase + '…'}</> : <><Upload size={16} /> Upload</>}
             </button>
           </div>

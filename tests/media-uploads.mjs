@@ -12,7 +12,15 @@ async function setup(kind,mobile=false){
  const context=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1280,height:900},hasTouch:mobile});const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));const uploads=[],jobs=[];let tusOffset=0;
  await page.route(/^https:\/\/upload-test(?:\.storage)?\.supabase\.co\//,route=>{
   const req=route.request(),url=new URL(req.url());
-  if(url.pathname.endsWith('/rpc/reserve_media_upload'))return route.fulfill({json:{bucket:'media-staging',prefix:'11111111-1111-4111-8111-111111111111/'+req.postDataJSON().p_id}});
+  if(url.pathname.endsWith('/rpc/prepare_media_upload')){
+   const {p_id:id,p_options:opts,p_kind:type}=req.postDataJSON();
+   jobs.push({id,kind:type,...opts});
+   return route.fulfill({json:{bucket:'media-staging',prefix:'11111111-1111-4111-8111-111111111111/'+id}});
+  }
+  if(url.pathname.endsWith('/rpc/media_intent_status')){
+   const job=jobs.find(j=>j.id===req.postDataJSON().p_id);
+   return route.fulfill({json:[job.file_name==='server-reject'?{status:'error',error:'The file is corrupted or unsupported.'}:{status:job.kind==='video'?'processing':'ready'}]});
+  }
   if(url.pathname.includes('/storage/v1/upload/resumable')){
    tusOffset+=req.postDataBuffer()?.length || 0;
    if(req.method()==='POST'){
@@ -23,15 +31,6 @@ async function setup(kind,mobile=false){
    return route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Expose-Headers':'Location,Upload-Offset,Tus-Resumable','Tus-Resumable':'1.0.0','Upload-Offset':String(tusOffset)}});
   }
   if(url.pathname.includes('/storage/v1/object/media-staging/')){uploads.push(url.pathname);return route.fulfill({json:{Key:url.pathname}})}
-  if(url.pathname.endsWith('/queue-media-upload')){
-   const job=req.postDataJSON();jobs.push(job);
-   // Video acceptance returns before background conversion finishes. Model an
-   // immediate server rejection here; asynchronous failures have their own card tests.
-   return job.file_name==='server-reject'
-    ? route.fulfill({status:400,json:{error:'The file is corrupted or unsupported.'}})
-    : route.fulfill({status:202,json:{status:'queued'}});
-  }
-  if(url.pathname.includes('/rest/v1/media_upload_jobs')){const job=jobs.find(j=>'eq.'+j.id===url.searchParams.get('id'));return route.fulfill({json:job?.file_name==='server-reject'?{status:'error',error:'The file is corrupted or unsupported.'}:{status:'complete',result:{id:'fixture'}}});}
   return route.fulfill({json:[]});
  });
  await page.goto((process.env.TEST_BASE_URL || 'http://127.0.0.1:5189')+'/tests/media-upload.html?kind='+kind);await page.getByRole('button',{name:'Open Upload'}).waitFor();return {page,context,uploads,jobs};
