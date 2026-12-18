@@ -19,7 +19,6 @@ import { retainNotificationDestination } from '@/lib/notifications';
 import { AuthProvider } from '@/context/AuthContext';
 import { AuthModal } from '@/components/AuthModal';
 import { AccountMenu } from '@/components/AccountMenu';
-import { AdminPage } from '@/components/AdminPage';
 import { HomePage, MediaTabs } from '@/components/HomePage';
 import { VideoLibrary } from '@/components/VideoLibrary';
 import { UploadModal } from '@/components/UploadModal';
@@ -29,12 +28,13 @@ import { PhotoLibrary } from '@/components/PhotoLibrary';
 import { PhotoUploadModal } from '@/components/PhotoUploadModal';
 import { SettingsPage } from '@/components/SettingsPage';
 import { InitialPasswordPage } from '@/components/InitialPasswordPage';
-import { FileManager } from '@/components/FileManager';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ExternalFileServerLink } from '@/components/ExternalFileServerLink';
 import { MediaGroupFilter } from '@/components/MediaGroupFilter';
 import { useMediaGroups, type MediaGroup } from '@/hooks/useMediaGroups';
 
+const AdminPage = lazy(() => import('@/components/AdminPage').then(module => ({ default: module.AdminPage })));
+const FileManager = lazy(() => import('@/components/FileManager').then(module => ({ default: module.FileManager })));
 const UserStatistics = lazy(() => import('@/components/UserStatistics').then(module => ({ default: module.UserStatistics })));
 const Messenger = lazy(() => import('@/components/Messenger').then(module => ({ default: module.Messenger })));
 
@@ -164,7 +164,7 @@ function AppContent() {
   if (route === 'admin') {
     return (
       <>
-        <AdminPage />
+        <Suspense fallback={<p role="status">Loading administration…</p>}><AdminPage /></Suspense>
         <AuthModal open={authOpen} initialMode={authMode} onClose={() => setAuthOpen(false)} />
       </>
     );
@@ -255,7 +255,7 @@ function AppContent() {
         <div className="fluent-section-nav"><MediaTabs active={publicTab} onSelect={openPublicSection} /></div>
         <ErrorBoundary key={route} compact>
         {route === 'messages' ? isAuthed && <Suspense fallback={<p role="status" className="p-8 text-center text-slate-600">Loading Messages…</p>}><Messenger key={user.id} /></Suspense> : isStatisticsRoute ? isAuthed ? <Suspense fallback={<p role="status" className="p-8 text-center text-slate-600">Loading your statistics…</p>}><UserStatistics key={user.id} /></Suspense> : <p role="status" className="p-8 text-center text-slate-600">Please sign in to view your statistics.</p>
-          : route === 'albums' && isAuthed ? <AlbumLibrary key={user.id} search={search}/> : isFilesRoute ? !loading && (route === 'public-files' || isAuthed) && <FileManager key={`${route}:${user?.id ?? 'guest'}`} publicOnly={route === 'public-files'} searchTerm={search} onSearchTermChange={setSearch} /> : route === 'library' && isAuthed ? <VideoLibrary key={user.id} searchTerm={search} onClearSearch={() => setSearch('')} /> : route === 'photos' && isAuthed ? <PhotoLibrary key={user.id} searchTerm={search} onClearSearch={() => setSearch('')} /> : <FileDropArea mediaKind={homeTab === 'photos' ? 'photo' : 'video'} appearance="media" message={homeTab === 'photos' ? 'Drop photos here to upload' : 'Drop videos here to upload'} enabled={isAuthed && !showUpload && !showPhotoUpload} onFiles={(files) => openMediaUpload(homeTab === 'photos' ? 'photo' : 'video', files)}><HomePage key={`${user?.id ?? 'guest'}:${mediaGroups.group?.id ?? 'public'}`} tab={homeTab} searchTerm={search} group={mediaGroups.group} /></FileDropArea>}
+          : route === 'albums' && isAuthed ? <AlbumLibrary key={user.id} search={search}/> : isFilesRoute ? !loading && (route === 'public-files' || isAuthed) && <Suspense fallback={<p role="status">Loading files…</p>}><FileManager key={`${route}:${user?.id ?? 'guest'}`} publicOnly={route === 'public-files'} searchTerm={search} onSearchTermChange={setSearch} /></Suspense> : route === 'library' && isAuthed ? <VideoLibrary key={user.id} searchTerm={search} onClearSearch={() => setSearch('')} /> : route === 'photos' && isAuthed ? <PhotoLibrary key={user.id} searchTerm={search} onClearSearch={() => setSearch('')} /> : <FileDropArea mediaKind={homeTab === 'photos' ? 'photo' : 'video'} appearance="media" message={homeTab === 'photos' ? 'Drop photos here to upload' : 'Drop videos here to upload'} enabled={isAuthed && !showUpload && !showPhotoUpload} onFiles={(files) => openMediaUpload(homeTab === 'photos' ? 'photo' : 'video', files)}><HomePage key={`${user?.id ?? 'guest'}:${mediaGroups.group?.id ?? 'public'}`} tab={homeTab} searchTerm={search} group={mediaGroups.group} /></FileDropArea>}
         </ErrorBoundary>
       </main>
 

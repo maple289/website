@@ -28,7 +28,20 @@ export async function testGalleryAlbums(page, base, owner, width) {
     const params = url.searchParams;
     const respond = json => route.fulfill({ json });
     const offset = Number(params.get('offset'));
-    if (op === 'shared_media_ids') return respond([rows[2].id]);
+    if (op === 'gallery_page') {
+      const q = route.request().postDataJSON();
+      const result = rows.filter(row => row.file_name.toLowerCase().includes(q.p_search.toLowerCase()));
+      const counts = {};
+      const group = row => row.owner_id === owner ? (links[q.p_kind][rows.indexOf(row)].length ? 'in' : 'none') : null;
+      for (const row of result) {
+        const bucket = counts[row.visibility] ??= { all: 0, in: 0, none: 0 };
+        bucket.all++;
+        if (group(row)) bucket[group(row)]++;
+      }
+      if (q.p_counts) return respond(counts);
+      return respond(result.filter(row => (q.p_visibility === 'all' || row.visibility === q.p_visibility) &&
+        (q.p_album === 'all' || group(row) === q.p_album)));
+    }
     if (op === 'album_summary') return respond(albums);
     if (op === 'videos' || op === 'photos') {
       if (!large) return respond(rows);
@@ -94,7 +107,8 @@ export async function testGalleryAlbums(page, base, owner, width) {
       await page.reload();
       await button('Show In albums').waitFor();
       await button('2 albums for Lake').waitFor();
-      assert.equal(await page.locator('.mg-card').count(), 1);
+      await page.locator('.mg-card').first().waitFor();
+    assert.equal(await page.locator('.mg-card').count(), 1);
       await filter.change('All Media');
     }
     if (width === 1366 || width === 390) await testFilterCombinations(page, width);
@@ -102,6 +116,7 @@ export async function testGalleryAlbums(page, base, owner, width) {
     await page.reload();
     await button('2 albums for Lake').waitFor();
     assert.equal(await filter.trigger.textContent(), 'All media');
+    await page.locator('.mg-grid, .mg-empty').first().waitFor();
     assert.deepEqual(await filter.counts(),
       ['All Media (3)', 'Not in Albums (1)', 'In Albums (1)']);
     assert.ok(await filter.trigger.evaluate(el => el.getBoundingClientRect().right <= window.innerWidth));
@@ -112,12 +127,15 @@ export async function testGalleryAlbums(page, base, owner, width) {
     await button('Select all shown').click();
     await filter.change('In Albums');
     await button('Select').waitFor();
+    await page.locator('.mg-card').first().waitFor();
     assert.equal(await page.locator('.mg-card').count(), 1);
     await page.getByLabel('Search', { exact: true }).fill('Sun');
+    await page.locator('.mg-grid, .mg-empty').first().waitFor();
     assert.deepEqual(await filter.counts(),
       ['All Media (1)', 'Not in Albums (1)', 'In Albums (0)']);
     await page.locator('.mg-empty').getByRole('button', { name: 'Reset filters', exact: true }).click();
     assert.equal(await page.getByLabel('Search', { exact: true }).inputValue(), 'Sun');
+    await page.locator('.mg-card').first().waitFor();
     assert.equal(await page.locator('.mg-card').count(), 1);
     await page.getByLabel('Search', { exact: true }).fill('');
     await button('2 albums for Lake').click();
@@ -150,6 +168,7 @@ export async function testGalleryAlbums(page, base, owner, width) {
     else await showAll.press('Enter');
     await button('Actions for Sun').waitFor();
     assert.equal(await filter.trigger.textContent(), 'All media');
+    await page.locator('.mg-card').first().waitFor();
     assert.equal(await page.locator('.mg-card').count(), 3);
     assert.equal(await empty.count(), 0);
     await page.getByLabel('Sort media').selectOption('name');
@@ -163,6 +182,7 @@ export async function testGalleryAlbums(page, base, owner, width) {
     assert.match(await empty.innerText(), new RegExp('No private ' + kind + 's outside albums'));
     await showAll.click();
     assert.equal(await filter.trigger.textContent(), 'All media');
+    await page.locator('.mg-card').first().waitFor();
     assert.equal(await page.locator('.mg-card').count(), 3);
     assert.equal(await page.getByLabel('Sort media').inputValue(), 'name');
     assert.equal(await button('Compact gallery').getAttribute('aria-pressed'), 'true');

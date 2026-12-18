@@ -9,8 +9,8 @@ export function matchesVisibility(item: GalleryItem, filter: Filter) {
   return filter === 'all' || item.visibility === filter;
 }
 
-export function useGalleryView<T extends GalleryItem>(
-  items: T[], searchTerm: string, personal?: { owner?: string; kind: 'video' | 'photo' },
+export function useGalleryView(
+  personal?: { owner?: string; kind: 'video' | 'photo' },
 ) {
   const [sort, setSort] = useState<Sort>('newest');
   // Personal libraries remount on account changes. Public galleries have no key.
@@ -30,16 +30,10 @@ export function useGalleryView<T extends GalleryItem>(
     try { return localStorage.getItem('myhostage-gallery-density') === 'compact' ? 'compact' : 'comfortable'; }
     catch { return 'comfortable'; }
   });
-  const term = searchTerm.trim().toLowerCase();
-  const searched = term ? items.filter(item => item.file_name.toLowerCase().includes(term)) : items;
-  const visible = searched.filter(item => matchesVisibility(item, filter));
-  visible.sort((a, b) => sort === 'name'
-    ? a.file_name.localeCompare(b.file_name, undefined, { numeric: true, sensitivity: 'base' }) || b.created_at.localeCompare(a.created_at)
-    : (sort === 'oldest' ? 1 : -1) * a.created_at.localeCompare(b.created_at));
   const changeDensity = (value: Density) => {
     setDensity(value);
     try { localStorage.setItem('myhostage-gallery-density', value); } catch { /* Preferences can remain local to this visit. */ }
   };
-  return { searched, visible, sort, setSort, filter, setFilter, density, setDensity: changeDensity };
+  return { sort, setSort, filter, setFilter, density, setDensity: changeDensity };
 }
 

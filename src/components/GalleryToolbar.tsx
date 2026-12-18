@@ -31,7 +31,7 @@ export function GalleryError({ message, onRetry }: { message: string; onRetry: (
 
 export function FilteredGalleryEmpty({ media, view, albums, searchTerm, onClearSearch }: {
   media: 'photos' | 'videos';
-  view: { filter: Filter; setFilter: (value: Filter) => void; searched: readonly unknown[] };
+  view: { filter: Filter; setFilter: (value: Filter) => void; searched: { length: number } };
   albums: GalleryAlbums;
   searchTerm: string;
   onClearSearch?: () => void;

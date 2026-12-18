@@ -27,7 +27,7 @@ try {
    const role=new URL(page.url()).searchParams.get('role')||'owner';
    if(rpc==='is_admin')return respond({json:role==='admin'});
    if(rpc==='shared_media_ids')return respond({json:sharedAvailable?[body.p_type==='video'?'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee':'dddddddd-dddd-4ddd-8ddd-dddddddddddd']:[]});
-   if(['videos','photos'].includes(rpc))return respond({json:sharedAvailable?[{id:rpc==='videos'?'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee':'dddddddd-dddd-4ddd-8ddd-dddddddddddd',owner_id:a,file_name:rpc==='videos'?'Shared video.mp4':'Shared photo.jpg',visibility:'private',storage_path:a+'/photo.jpg',preview_path:a+'/preview.webp',processing_status:'ready',mime_type:'image/jpeg',created_at:'2026-01-01'}]:[]});
+   if(rpc==='gallery_page')return respond({json:sharedAvailable?[{id:body.p_kind==='video'?'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee':'dddddddd-dddd-4ddd-8ddd-dddddddddddd',owner_id:a,file_name:body.p_kind==='video'?'Shared video.mp4':'Shared photo.jpg',visibility:'private',storage_path:a+'/photo.jpg',preview_path:a+'/preview.webp',processing_status:'ready',mime_type:'image/jpeg',created_at:'2026-01-01'}]:[]});
    if(rpc==='get_storage_base_path')return respond({json:''});
    if(rpc==='get_media_reactions')return respond({json:[]});
    if(url.pathname.includes('/storage/v1/object/sign/'))return respond({status:403,json:{error:'No signing permission'}});

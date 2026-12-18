@@ -1,4 +1,3 @@
-import { useGalleryView } from '@/hooks/useGalleryView';
 import { usePhotoViewerHistory } from '@/hooks/usePhotoViewerHistory';
 import { MediaReactions } from './MediaReactions';
 import { MediaContentMenu } from './MediaContentMenu';
@@ -8,14 +7,13 @@ import { timeAgo } from '@/lib/types';
 import { StorageImage } from '@/components/StorageImage';
 import { PhotoViewer } from '@/components/PhotoViewer';
 import { GalleryError, GalleryToolbar } from '@/components/GalleryToolbar';
-import { useDiscoveryMedia } from '@/hooks/useDiscoveryMedia';
+import { useGalleryPage } from '@/hooks/useGalleryPage';
 import type { MediaGroup } from '@/hooks/useMediaGroups';
 
 export function PublicPhotoGallery({ searchTerm, group }: { searchTerm: string; group?: MediaGroup | null }) {
-  const { items: photos, loading, error, load } = useDiscoveryMedia<Photo>('photo', group?.id);
+  const { items: photos, loading, error, load, view, more } = useGalleryPage<Photo>('photo', searchTerm, false, group?.id);
 
-  const view = useGalleryView(photos, searchTerm);
-  const filteredPhotos = view.visible;
+  const filteredPhotos = photos;
 
   const { viewingIndex, openPhoto, closePhoto, onPhotoChange } = usePhotoViewerHistory(filteredPhotos, group ? `group:${group.id}` : 'public');
 
@@ -31,7 +29,7 @@ export function PublicPhotoGallery({ searchTerm, group }: { searchTerm: string; 
             <article key={photo.id} className="mg-card text-left" onClick={() => openPhoto(index)}>
               <MediaContentMenu kind="photo" item={photo} onPreview={() => openPhoto(index)} />
               <button onClick={event => { event.stopPropagation(); openPhoto(index); }} className="mg-thumbnail" aria-label={`Open ${photo.file_name}`}>
-              <StorageImage storageBucket={photo.storage_bucket} publicAccess={photo.visibility === 'public'} storagePath={photo.preview_path ?? photo.thumbnail_path ?? photo.storage_path} alt={photo.file_name} className="mg-image" loading="lazy" fallback={<div className="flex h-full items-center justify-center"><ImageIcon className="text-[#555]" /></div>} /><span className={`mg-badge mg-privacy ${photo.visibility}`}>{photo.visibility === 'public' ? <Globe size={11} /> : <Lock size={11} />}{photo.visibility === 'public' ? 'Public' : 'Private'}</span></button>
+              <StorageImage storageBucket={photo.storage_bucket} publicAccess={photo.visibility === 'public'} storagePath={photo.thumbnail_path ?? photo.preview_path} alt={photo.file_name} className="mg-image" loading="lazy" fallback={<div className="flex h-full items-center justify-center"><ImageIcon className="text-[#555]" /></div>} /><span className={`mg-badge mg-privacy ${photo.visibility}`}>{photo.visibility === 'public' ? <Globe size={11} /> : <Lock size={11} />}{photo.visibility === 'public' ? 'Public' : 'Private'}</span></button>
               <div className="mg-card-body"><h3 className="mg-title" title={photo.file_name}>{photo.file_name}</h3><p className="mg-meta">{timeAgo(photo.created_at)}</p><MediaReactions mediaType="photo" mediaId={photo.id} mediaName={photo.file_name} /></div>
             </article>
           ))}
@@ -40,6 +38,7 @@ export function PublicPhotoGallery({ searchTerm, group }: { searchTerm: string; 
       {viewingIndex !== null && viewingIndex < filteredPhotos.length && (
         <PhotoViewer photos={filteredPhotos} startIndex={viewingIndex} onClose={closePhoto} onPhotoChange={onPhotoChange} />
       )}
+      {more}
     </section>
   );
 }

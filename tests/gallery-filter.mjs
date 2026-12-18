@@ -14,6 +14,7 @@ export function galleryFilter(page) {
     if (privacy) await chooseVisibility(privacy);
     if (membership) await chooseMembership(membership);
     await apply.click();
+    await page.locator(".mg-grid, .mg-empty").first().waitFor();
   }
   async function counts() {
     await trigger.click();
@@ -27,7 +28,10 @@ export function galleryFilter(page) {
 export async function testFilterCombinations(page, width) {
   const { trigger, panel, apply, reset, visibility, albums, chooseVisibility, chooseMembership, change } = galleryFilter(page);
   const button = name => page.getByRole('button', { name, exact: true });
-  const shown = () => page.locator('.mg-grid .mg-title').allTextContents();
+  const shown = async () => {
+    await page.locator('.mg-grid, .mg-empty').first().waitFor();
+    return page.locator('.mg-grid .mg-title').allTextContents();
+  };
   const search = page.getByLabel('Search', { exact: true });
   const sort = page.getByLabel('Sort media');
   const options = ['All Media', 'Not in Albums', 'In Albums'];

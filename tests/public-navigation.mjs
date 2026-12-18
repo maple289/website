@@ -8,7 +8,10 @@ try{
     const requests=[],errors=[];page.on('pageerror',e=>errors.push(e.message));
     page.on('request',request=>{
       const url=new URL(request.url());
-      if(url.origin==='https://upload-test.supabase.co')requests.push(url);
+      if(url.origin==='https://upload-test.supabase.co'){
+        if (url.pathname.endsWith('/gallery_page')) Object.assign(url, request.postDataJSON());
+        requests.push(url);
+      }
     });
     await page.route('https://upload-test.supabase.co/**',route=>{
       const url=new URL(route.request().url());
@@ -39,7 +42,7 @@ try{
       }else{
         assert.equal(new URL(page.url()).hash,target==='Videos'?'#/public-videos':'#/public-photos');
         const table=target==='Videos'?'videos':'photos';
-        await publicRequestMatches(r=>r.pathname.endsWith('/'+table)&&r.searchParams.get('visibility')==='eq.public');
+        await publicRequestMatches(r=>r.p_kind+'s'===table && r.p_scope==='public');
       }
     }
     await page.goto(base+'/tests/public-navigation.html');
@@ -68,7 +71,7 @@ try{
   let failingTable='';
   await guest.route('https://upload-test.supabase.co/**',route=> {
     const path = new URL(route.request().url()).pathname;
-    return failingTable && path.endsWith('/'+failingTable)
+    return failingTable && path.endsWith('/gallery_page') && route.request().postDataJSON().p_kind+'s'===failingTable
       ? route.fulfill({status:500,json:{message:'fixture unavailable'}})
       : route.fulfill({json:[]});
   });

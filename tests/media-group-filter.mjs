@@ -40,16 +40,16 @@ try {
     const status = url.searchParams.get('status') ?? '';
     return respond({ json: uploads.filter(job => job.kind === 'video' && (!url.searchParams.has('upload_group_id') || 'eq.' + job.group_id === url.searchParams.get('upload_group_id')) && status.includes(job.status)).map(job => ({ ...job, error: null, visibility: 'private' })) });
    }
-   if (rpc === 'group_media_ids') {
+   if (rpc === 'gallery_page' && body.p_scope === 'group') {
     groupRequests++;
     if (delayed && body.p_group === family) { received?.(); await new Promise(resolve => release = resolve); }
     if (fail) return respond({ status: 403, json: { code: '42501', message: 'Group unavailable' } });
-    return respond({ json: empty ? [] : [body.p_group === family ? familyId : workId, ...uploads.filter(job => job.status === 'complete' && job.group_id === body.p_group && job.kind === body.p_type).map(job => job.id)] });
+    if (empty) return respond({ json: [] });
    }
-   if (rpc === 'videos' || rpc === 'photos') {
-    const id = url.searchParams.get('visibility') === 'eq.public' ? publicId : url.searchParams.get('id')?.includes(familyId) ? familyId : workId;
-    const extra = uploads.filter(job => job.status === 'complete' && job.kind === (rpc === 'videos' ? 'video' : 'photo') && url.searchParams.get('id')?.includes(job.id));
-    return respond({ json: [{ id, file_name: `${id === publicId ? 'Public' : id === familyId ? 'Family' : 'Work'} ${rpc === 'videos' ? 'video.mp4' : 'photo.jpg'}` }, ...extra].map(row => ({ ...row, owner_id: '99999999-9999-4999-8999-999999999999', visibility: row.id === publicId ? 'public' : 'private', processing_status: 'ready', storage_path: '', preview_path: '', created_at: '2026-10-19T00:00:00Z' })) });
+   if (rpc === 'gallery_page') {
+    const id = body.p_scope === 'public' ? publicId : body.p_group === family ? familyId : workId;
+    const extra = uploads.filter(job => job.status === 'complete' && job.kind === (body.p_kind === 'video' ? 'video' : 'photo') && job.group_id === body.p_group);
+    return respond({ json: [{ id, file_name: `${id === publicId ? 'Public' : id === familyId ? 'Family' : 'Work'} ${body.p_kind === 'video' ? 'video.mp4' : 'photo.jpg'}` }, ...extra].map(row => ({ ...row, owner_id: '99999999-9999-4999-8999-999999999999', visibility: row.id === publicId ? 'public' : 'private', processing_status: 'ready', storage_path: '', preview_path: '', created_at: '2026-10-19T00:00:00Z' })) });
    }
    if (rpc === 'messenger_rpc') return respond({ json: body.p_action === 'inbox' ? { conversations: [], unread: 0 } : {} });
    return respond({ json: [] });

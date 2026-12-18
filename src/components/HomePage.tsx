@@ -1,4 +1,3 @@
-import { useGalleryView } from '@/hooks/useGalleryView';
 import { useEffect, useState } from 'react';
 import { Film, FolderOpen, Image as ImageIcon, Loader as Loader2 } from 'lucide-react';
 import type { Video } from '@/lib/types';
@@ -6,7 +5,7 @@ import { VideoPlayer } from '@/components/VideoPlayer';
 import { MediaVideoCard } from '@/components/MediaVideoCard';
 import { PublicPhotoGallery } from '@/components/PublicPhotoGallery';
 import { GalleryError, GalleryToolbar } from '@/components/GalleryToolbar';
-import { useDiscoveryMedia } from '@/hooks/useDiscoveryMedia';
+import { useGalleryPage } from '@/hooks/useGalleryPage';
 import type { MediaGroup } from '@/hooks/useMediaGroups';
 import { VideoProcessingJobs } from '@/components/VideoProcessingJobs';
 
@@ -19,7 +18,7 @@ type HomePageProps = {
 };
 
 export function HomePage({ tab, searchTerm, group }: HomePageProps) {
-  const { items: videos, loading, error, load } = useDiscoveryMedia<Video>('video', group?.id, tab === 'videos');
+  const { items: videos, loading, error, load, view, more } = useGalleryPage<Video>('video', searchTerm, false, group?.id, tab === 'videos');
   const [playingVideo, setPlayingVideo] = useState<Video | null>(null);
   useEffect(() => {
     if (playingVideo && !loading && !videos.some(video => video.id === playingVideo.id)) setPlayingVideo(null);
@@ -32,8 +31,7 @@ export function HomePage({ tab, searchTerm, group }: HomePageProps) {
     return () => clearInterval(interval);
   }, [videos, load, tab]);
 
-  const view = useGalleryView(videos, searchTerm);
-  const filtered = view.visible;
+  const filtered = videos;
 
   return (
     <div className="mg-page">
@@ -58,6 +56,7 @@ export function HomePage({ tab, searchTerm, group }: HomePageProps) {
               ))}
             </div>
           )}
+          {more}
         </section>
       ) : (
         <PublicPhotoGallery searchTerm={searchTerm} group={group} />

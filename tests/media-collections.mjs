@@ -132,7 +132,7 @@ try {
       }
       if (op === 'photos' && route.request().url().includes('select=id'))
         return route.fulfill({ json: [{ id: rows[0].id }] });
-      if (op === 'photos' || op === 'videos') return route.fulfill({ json: rows });
+      if (op === 'gallery_page' || op === 'photos' || op === 'videos') return route.fulfill({ json: rows });
       return route.fulfill({ json: [] });
     });
     for (const kind of ['photo', 'video']) {
