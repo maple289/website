@@ -214,7 +214,9 @@ process group and release their local temporary directory before acknowledging.
 Completed upload jobs only refresh the video gallery; they never render Ready cards.
 
 After successful media processing or confirmed video deletion, `media-receipt-cleanup`
-checks recent completions every minute and revisits history in bounded pages.
+checks immediately on startup and waits 600 seconds between passes. Each pass
+pages through the last 20 minutes of completions and revisits older records
+in bounded pages. The health check allows 900 seconds between heartbeats.
 It removes only matching orphaned TUS receipt JSON files under `staging/uploads`
 or legacy `media-staging` once the corresponding payload is absent. The private tombstone
 retains the upload/preview job IDs needed for this cleanup. The cleaner validates

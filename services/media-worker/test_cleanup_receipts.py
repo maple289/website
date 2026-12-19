@@ -1,3 +1,4 @@
+import datetime
 import json
 import os
 import pathlib
@@ -5,10 +6,86 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import uuid
-from cleanup_receipts import clean_receipts, sweep
+from cleanup_receipts import clean_receipts, healthy, run_cleanup, sweep
 
 
 class ReceiptCleanupTests(unittest.TestCase):
+    def test_immediate_pass_then_ten_minutes_with_active_upload(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = pathlib.Path(temporary).resolve()
+            owner, done, active = [str(uuid.uuid4()) for _ in range(3)]
+            start = datetime.datetime(2026, 12, 19, 12, tzinfo=datetime.timezone.utc)
+            completed = start + datetime.timedelta(seconds=1)
+            windows = []
+
+            def receipt(job):
+                name = f'uploads/{owner}/{job}/source'
+                version = str(uuid.uuid4())
+                path = base / 'staging' / name / (version + '.json')
+                path.parent.mkdir(parents=True)
+                path.write_text(json.dumps({'id': f'{base.name}/staging/{name}/{version}',
+                                            'metadata': {'bucketName': 'staging', 'objectName': name}}))
+                return path
+
+            def fetch(table, query):
+                # Keep history empty so it cannot mask a gap in the recent query.
+                if table != 'media_upload_jobs' or query['finished_at'] == 'not.is.null':
+                    return []
+                cutoff = datetime.datetime.fromisoformat(query['finished_at'][4:])
+                windows.append(cutoff)
+                if clock.now.return_value < completed or completed < cutoff:
+                    return []
+                return [dict(id=job, owner_id=owner, status=status, finished_at=completed.isoformat(),
+                             input_bucket='staging', input_prefix=f'uploads/{owner}/{job}')
+                        for job, status in [(done, 'complete'), (active, 'processing')]]
+
+            def sleep(seconds):
+                self.assertEqual(seconds, 600)
+                if len(windows) == 2:
+                    raise StopIteration
+                self.assertEqual(len(windows), 1)
+                receipt(done)
+                receipt(active).with_suffix('').write_bytes(b'partial')
+                clock.now.return_value = start + datetime.timedelta(seconds=seconds)
+
+            with patch('cleanup_receipts.datetime.datetime', wraps=datetime.datetime) as clock, \
+                    patch('cleanup_receipts.HEARTBEAT', base / 'heartbeat'), \
+                    patch('cleanup_receipts.time.sleep', side_effect=sleep):
+                clock.now.return_value = start
+                with self.assertRaises(StopIteration):
+                    run_cleanup(base, fetch)
+            self.assertEqual(windows, [start - datetime.timedelta(minutes=n) for n in (20, 10)])
+            uploads = base / 'staging' / 'uploads' / owner
+            self.assertFalse((uploads / done).exists())
+            saved, = (uploads / active / 'source').glob('*.json')
+            self.assertEqual(saved.with_suffix('').read_bytes(), b'partial')
+
+    def test_heartbeat_covers_sleep_and_expires_if_stalled(self):
+        with patch('cleanup_receipts.HEARTBEAT') as heartbeat, patch('cleanup_receipts.time.time') as now:
+            heartbeat.stat.return_value.st_mtime = 1000
+            now.return_value = 1000 + 601
+            self.assertTrue(healthy())
+            now.return_value = 1000 + 901
+            self.assertFalse(healthy())
+
+    def test_recent_burst_with_equal_timestamps_keeps_history_separate(self):
+        stamp = '2026-12-19T12:00:01+00:00'
+        rows = [dict(id=str(uuid.UUID(int=i)), owner_id=str(uuid.UUID(int=999)),
+                     staging_ids=[], completed_at=stamp) for i in range(251)]
+
+        def fetch(table, query):
+            if table != 'video_deletions' or query['completed_at'] == 'not.is.null':
+                return []
+            if 'or' not in query:
+                return rows[:query['limit']]
+            self.assertEqual(query['or'], f"(completed_at.lt.{stamp},and(completed_at.eq.{stamp},id.gt.{rows[249]['id']}))")
+            return rows[250:]
+
+        with patch('cleanup_receipts.clean_receipts', return_value=0) as clean:
+            sweep(None, fetch, {}, stamp)
+        self.assertEqual([record['ids'][0] for call in clean.call_args_list for record in call.args[1]],
+                         [row['id'] for row in rows])
+
     def test_prune_only_completed_job_directories_in_both_layouts(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = pathlib.Path(temporary).resolve() / 'tenant'

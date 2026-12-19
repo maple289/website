@@ -15,6 +15,16 @@ import time
 import uuid
 
 
+INTERVAL_SECONDS = 600
+RECENT_WINDOW = datetime.timedelta(seconds=2 * INTERVAL_SECONDS)
+HEARTBEAT = pathlib.Path('/tmp/receipt-heartbeat')
+
+
+def healthy():
+    # Allow a full sleep plus five minutes for API and filesystem work.
+    return time.time() - HEARTBEAT.stat().st_mtime < INTERVAL_SECONDS + 300
+
+
 def remove_receipt(receipt, base, bucket):
     payload = receipt.with_suffix('')
     version = str(uuid.UUID(payload.name))
@@ -114,6 +124,28 @@ def clean_receipts(base, records):
     return removed
 
 
+def cleanup_pages(fetch, table, params, stamp, since, cursors):
+    query = {**params, stamp: 'gte.' + since, 'order': stamp + '.desc,id'}
+    while True:
+        rows = fetch(table, query)
+        yield rows
+        if len(rows) < params['limit']:
+            break
+        # A burst can span pages, even at one timestamp. Continue strictly
+        # after the last (descending completion time, ascending UUID) pair.
+        last = rows[-1]
+        when = last[stamp]
+        query = {**query, 'or': f"({stamp}.lt.{when},and({stamp}.eq.{when},id.gt.{last['id']}))"}
+
+    # Advance one history page only after its cleanup succeeds.
+    query = {**params, stamp: 'not.is.null', 'order': 'id'}
+    if cursors.get(table):
+        query['id'] = 'gt.' + cursors[table]
+    rows = fetch(table, query)
+    yield rows
+    cursors[table] = rows[-1]['id'] if len(rows) == params['limit'] else None
+
+
 def sweep(base, fetch, cursors, since):
     # Recent completions first. Also rotate through history in bounded pages
     # for restarts, missed events and payloads that still existed on first pass.
@@ -125,15 +157,7 @@ def sweep(base, fetch, cursors, since):
         params = {'select': fields + ',' + stamp, 'limit': 250}
         if uploads:
             params['status'] = 'eq.complete'
-        for recent in (True, False):
-            query = dict(params)
-            if recent:
-                query.update({stamp: 'gte.' + since, 'order': stamp + '.desc,id'})
-            else:
-                query.update({stamp: 'not.is.null', 'order': 'id'})
-                if cursors.get(table):
-                    query['id'] = 'gt.' + cursors[table]
-            rows = fetch(table, query)
+        for rows in cleanup_pages(fetch, table, params, stamp, since, cursors):
             records = []
             for row in rows:
                 if not row.get(stamp):
@@ -145,8 +169,6 @@ def sweep(base, fetch, cursors, since):
                 else:
                     records.append(dict(owner=row['owner_id'], ids=[row['id'], *row['staging_ids']]))
             count += clean_receipts(base, records)
-            if not recent:
-                cursors[table] = rows[-1]['id'] if len(rows) == params['limit'] else None
     return count
 
 
@@ -164,12 +186,17 @@ def main():
         response = requests.get(url + '/rest/v1/' + table, params=params,
                                 headers={'apikey': key, 'Authorization': 'Bearer ' + key}, timeout=(10, 20))
         response.raise_for_status()
+        HEARTBEAT.touch()  # Long bursts can require many pages.
         return response.json()
 
+    run_cleanup(base, fetch)
+
+
+def run_cleanup(base, fetch):
     cursors = {}
     while True:
         try:
-            since = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=3)
+            since = datetime.datetime.now(datetime.timezone.utc) - RECENT_WINDOW
             count = sweep(base, fetch, cursors, since.isoformat())
             if count:
                 logging.info(json.dumps({'operation': 'media_upload_receipt_cleanup', 'removed': count}))
@@ -177,8 +204,8 @@ def main():
             # HTTP exception strings can include endpoints. Never emit secrets or paths.
             logging.error(json.dumps({'operation': 'media_upload_receipt_cleanup',
                                       'result': 'error', 'type': type(error).__name__}))
-        pathlib.Path('/tmp/receipt-heartbeat').touch()
-        time.sleep(60)
+        HEARTBEAT.touch()
+        time.sleep(INTERVAL_SECONDS)
 
 
 if __name__ == '__main__':
