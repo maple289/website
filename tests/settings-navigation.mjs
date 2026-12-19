@@ -20,7 +20,16 @@ async function setup(source = '#/photos', mobile = false) {
       return route.fulfill({ json: null });
     }
     if (url.pathname.endsWith('/profiles')) return route.fulfill({ json: profile });
-    if (url.pathname.endsWith('/photos')) return route.fulfill({ json: [{ id: 'photo-1', owner_id: '11111111-1111-4111-8111-111111111111', file_name: 'Fixture photo', storage_path: 'fixture/photo.jpg', thumbnail_path: '', preview_path: '', visibility: 'private', created_at: '2026-01-01', file_size: 1 }] });
+    if (url.pathname.endsWith('/rpc/gallery_page')) {
+      const { p_kind, p_scope, p_counts, p_after } = route.request().postDataJSON();
+      const personalPhoto = p_kind === 'photo' && p_scope === 'library';
+      if (p_counts) return route.fulfill({ json: personalPhoto ? { private: { all: 1, in: 0, none: 1 } } : {} });
+      if (personalPhoto && !p_after) return route.fulfill({ json: [{
+        id: 'photo-1', owner_id: '11111111-1111-4111-8111-111111111111', file_name: 'Fixture photo',
+        storage_path: 'fixture/photo.jpg', thumbnail_path: '', preview_path: '', visibility: 'private',
+        created_at: '2026-01-01', file_size: 1,
+      }] });
+    }
     return route.fulfill({ json: [] });
   });
   await page.goto(base + '/tests/settings-navigation.html' + source);
