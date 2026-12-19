@@ -15,7 +15,8 @@ import { TemporaryShareModal } from './TemporaryShareModal';
 import { AlbumForm } from './AlbumForm';
 import { ContentContextMenu } from './ContentContextMenu';
 import { PhotoViewer } from './PhotoViewer';
-import { GalleryPlayer, useWarmPlayer } from './GalleryPlayer';
+import { useWarmPlayer } from '@/hooks/useWarmPlayer';
+import { GalleryPlayer } from './GalleryPlayer';
 import { formatBytes } from '@/lib/types';
 import './Messenger.css';
 

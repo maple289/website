@@ -4,28 +4,7 @@ import { Loader2, X } from 'lucide-react';
 import { TaskModal } from './TaskModal';
 import type { Video } from '@/lib/types';
 
-type PlayerModule = typeof import('./VideoPlayer');
-let ready: PlayerModule | undefined;
-let pending: Promise<PlayerModule> | undefined;
-
-function loadPlayer() {
-  pending ??= import('./VideoPlayer').then(module => (ready = module)).catch(error => {
-    pending = undefined;
-    throw error;
-  });
-  return pending;
-}
-
-// Wait for the first committed row to paint. No playable URL is requested here.
-export function useWarmPlayer(hasCards: boolean) {
-  useEffect(() => {
-    if (!hasCards || pending) return;
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => { void loadPlayer().catch(() => {}); });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [hasCards]);
-}
+import { ready, loadPlayer } from '@/hooks/useWarmPlayer';
 
 export function GalleryPlayer(props: { video: Video; onClose: () => void }) {
   const [module, setModule] = useState(ready);

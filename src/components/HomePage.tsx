@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Film, FolderOpen, Image as ImageIcon, Loader as Loader2 } from 'lucide-react';
 import type { Video } from '@/lib/types';
-import { GalleryPlayer, useWarmPlayer } from '@/components/GalleryPlayer';
+import { useWarmPlayer } from '@/hooks/useWarmPlayer';
+import { GalleryPlayer } from '@/components/GalleryPlayer';
 import { MediaVideoCard } from '@/components/MediaVideoCard';
 import { PublicPhotoGallery } from '@/components/PublicPhotoGallery';
 import { GalleryError, GalleryToolbar } from '@/components/GalleryToolbar';

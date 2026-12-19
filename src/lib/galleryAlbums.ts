@@ -1,7 +1,6 @@
-import { collectionsEnabled, type Media } from '@/hooks/useMediaSelection';
+import type { Media } from '@/hooks/useMediaSelection';
 import { supabase } from './supabase';
 import type { Album } from './mediaAlbums';
-import type { Photo, Video } from './types';
 
 type Kind = Media['kind'];
 export type Membership = Pick<Album, 'id' | 'name' | 'revision' | 'owner_id'>;
@@ -47,32 +46,4 @@ export async function membershipCounts(owner: string, rows: Media[]) {
     }
   }
   return counts;
-}
-
-// The galleries sort and search locally. Read every page before computing
-// totals, bounding shared ID lists to keep PostgREST requests short.
-async function libraryRows<T extends Photo | Video>(kind: Kind, owner: string, ids: string[]) {
-  const rows = new Map<string, T>();
-  for (let start = 0; start < Math.max(1, ids.length); start += batchSize) {
-    const batch = ids.slice(start, start + batchSize);
-    for (let offset = 0; ; offset += pageSize) {
-      const query = supabase.from(kind === 'video' ? 'videos' : 'photos').select('*');
-      if (start) query.in('id', batch);
-      else if (batch.length) query.or(`owner_id.eq.${owner},id.in.(${batch.join(',')})`);
-      else query.eq('owner_id', owner);
-      const { data, error } = await query.order('created_at', { ascending: false }).order('id')
-        .range(offset, offset + pageSize - 1);
-      if (error) throw error;
-      for (const item of data) rows.set(item.id, item as T);
-      if (data.length < pageSize) break;
-    }
-  }
-  return Array.from(rows.values());
-}
-
-export async function libraryData<K extends Kind>(kind: K, owner: string, ids: string[]) {
-  return Promise.all([
-    libraryRows<K extends 'video' ? Video : Photo>(kind, owner, ids),
-    collectionsEnabled ? memberships(owner, kind) : new Map() as Memberships,
-  ]);
 }

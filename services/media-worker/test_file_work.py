@@ -6,6 +6,19 @@ import file_work as worker
 
 
 class Recovery(unittest.TestCase):
+    def test_media_delete_only_authorized_pages(self):
+        for kind in ('delete_video', 'delete_photo'):
+            job = {'kind': kind}
+            targets = [{'bucket_id':'users','name':'temporary/test.jpg'}]
+            with patch.object(worker,'job_rpc',side_effect=[targets,None]) as step, patch.object(worker,'request') as request:
+                worker.execute(job, self.root)
+                request.assert_called_once_with('/storage/v1/object/users', {'prefixes':['temporary/test.jpg']}, 'DELETE')
+                self.assertEqual(step.call_count, 2)
+            with patch.object(worker,'job_rpc',return_value=[{'bucket_id':'cache','name':'unrelated'}]), patch.object(worker,'request') as request:
+                with self.assertRaises(worker.Stop):
+                    worker.execute(job, self.root)
+                request.assert_not_called()
+
     def test_resume_after_ack(self):
         row = {'verify': self.row, 'hash': worker.hashlib.sha256(b'abc').hexdigest()}
         with patch.object(worker, 'job_rpc', side_effect=[row, {}, {'completed': True}]) as step, patch.object(worker, 'request') as request:

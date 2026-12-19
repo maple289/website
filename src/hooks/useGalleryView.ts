@@ -1,13 +1,8 @@
 import { useState } from 'react';
 
-type GalleryItem = { file_name: string; created_at: string; visibility: 'public' | 'private' };
 export type Sort = 'newest' | 'oldest' | 'name';
 export type Filter = 'all' | 'public' | 'private';
 export type Density = 'comfortable' | 'compact';
-
-export function matchesVisibility(item: GalleryItem, filter: Filter) {
-  return filter === 'all' || item.visibility === filter;
-}
 
 export function useGalleryView(
   personal?: { owner?: string; kind: 'video' | 'photo' },

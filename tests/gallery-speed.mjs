@@ -1,7 +1,7 @@
 // Build with VITE_SUPABASE_URL=http://127.0.0.1:5398 and a dummy key.
 // node tests/gallery-speed.mjs .runtime/perf-before 5
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
@@ -15,7 +15,7 @@ const rows = Array.from({ length: 1050 }, (_, i) => ({
   processing_status: 'ready', duration_seconds: 2, storage_path: 'test/' + i, preview_path: null,
 }));
 const film = await readFile('tests/fixtures/video-frame-edges.mp4');
-const js = new Set();
+
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, origin).pathname;
   res.setHeader('Cache-Control', 'no-store');
@@ -35,7 +35,7 @@ const server = createServer(async (req, res) => {
     if (path === '/') assert.ok(data.includes('/assets/'));
     if (path.endsWith('.js')) {
       if (data.includes('supabase.co') && data.includes('fixture-anon')) assert.ok(data.includes(origin));
-      js.add(path);
+
     }
     if(path.startsWith('/assets/')) res.setHeader('Cache-Control','public,max-age=31536000,immutable');
     res.writeHead(200, {'Content-Type':path==='/'?'text/html':path.endsWith('.js')?'application/javascript':'text/css','Content-Encoding':'gzip'});
@@ -81,5 +81,37 @@ try {
       await page.close();
     }
     await context.close();
+  }
+  const assets=await readdir(root+'/assets');
+  if (assets.some(file=>/^VideoPlayer-.*[.]js$/.test(file))){
+    for (const close of [true,false]) {
+      const page=await browser.newPage({serviceWorkers:'block'});
+      let release;
+      const gate=new Promise(resolve=>{release=resolve;});
+      let scripts=0,media=0;
+      await page.route('**/assets/VideoPlayer-*.js',async route=>{
+        scripts++;
+        await gate;
+        await route.continue();
+      });
+      page.on('request',request=>{if(request.url().includes('/serve-media'))media++;});
+      await page.goto(origin,{waitUntil:'domcontentloaded'});
+      await page.locator('.mg-video-thumbnail').first().click();
+      await page.getByLabel('Loading video player').waitFor();
+      assert.equal(media,0);
+      if(close)await page.getByRole('button',{name:'Close video player'}).click();
+      release();
+      await page.waitForLoadState('networkidle');
+      if(close){
+        assert.equal(await page.getByRole('dialog').count(),0);
+        assert.equal(media,0);
+      }else{
+        await page.waitForFunction(()=>document.querySelector('video')?.currentTime>0);
+        assert.equal(media,1);
+      }
+      assert.equal(scripts,1);
+      await page.close();
+    }
+    console.error('PASS delayed player import, one click, close before resolution, single chunk');
   }
 } finally {await browser.close();server.close();}

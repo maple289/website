@@ -19,7 +19,7 @@ export async function testGalleryAlbums(page, base, owner, width) {
   const changes = [];
   let fail = false;
   let large = false;
-  let requests = 0;
+  const pages = [];
   let alternate = false;
   const pattern = 'https://upload-test.supabase.co/**';
   const handler = async route => {
@@ -27,9 +27,17 @@ export async function testGalleryAlbums(page, base, owner, width) {
     const op = url.pathname.split('/').pop();
     const params = url.searchParams;
     const respond = json => route.fulfill({ json });
-    const offset = Number(params.get('offset'));
+
     if (op === 'gallery_page') {
       const q = route.request().postDataJSON();
+      if (large) {
+        const found = Array.from({length:1050},(_,i)=>({...rows[0],id:'fixture-'+i,file_name:'Item '+i}))
+          .filter(r=>r.file_name.includes(q.p_search));
+        if (q.p_counts) return respond({private:{all:found.length,none:found.length,in:0}});
+        const start = q.p_after ? found.findIndex(r=>r.id===q.p_after.id)+1 : 0;
+        pages.push(start);
+        return respond(q.p_album==='in'?[]:found.slice(start,start+31));
+      }
       const result = rows.filter(row => row.file_name.toLowerCase().includes(q.p_search.toLowerCase()));
       const counts = {};
       const group = row => row.owner_id === owner ? (links[q.p_kind][rows.indexOf(row)].length ? 'in' : 'none') : null;
@@ -43,21 +51,14 @@ export async function testGalleryAlbums(page, base, owner, width) {
         (q.p_album === 'all' || group(row) === q.p_album)));
     }
     if (op === 'album_summary') return respond(albums);
-    if (op === 'videos' || op === 'photos') {
-      if (!large) return respond(rows);
-      requests++;
-      return respond(Array.from({ length: offset ? 1 : 250 }, (_, i) => ({ ...rows[0], id: 'id' + (offset + i) })));
-    }
     if (op === 'album_items') {
       if (alternate) return respond([]);
       assert.equal(params.get('media_albums.owner_id'), 'eq.' + owner);
       const kind = params.has('video_id') ? 'video' : 'photo';
       const col = kind + '_id';
       if (large) {
-        requests++;
-        return respond(Array.from({ length: offset ? 1 : 250 }, (_, i) => ({
-          [col]: 'id' + (offset + i), media_albums: albums[0],
-        })));
+        assert.ok(params.get(col).split(',').length<=30);
+        return respond([]);
       }
       const matches = links[kind].flatMap((list, i) => list.map(index => ({
         [col]: rows[i].id, media_albums: albums[index],
@@ -256,18 +257,27 @@ export async function testGalleryAlbums(page, base, owner, width) {
     await page.getByText('1 selected · 1.0 KB').waitFor();
     await otherTab.close();
     await button('Cancel').click();
-    await filter.change('All Media');
+    await filter.change('All Media', 'All media');
     await button('2 albums for Lake').click();
     await dialog.getByRole('link', { name: 'Home' }).click();
     await page.waitForURL(url => url.hash === '#/albums?id=' + albums[0].id);
     large = true;
-    const totals = await page.evaluate(async id => {
-      const { libraryData } = await import('/src/lib/galleryAlbums.ts');
-      const [media, albums] = await libraryData('photo', id, []);
-      return [media.length, albums.size];
-    }, owner);
-    assert.deepEqual(totals, [251, 251]);
-    assert.equal(requests, 4);
+    await gallery('photo');
+    await button('Actions for Item 29').waitFor();
+    await page.getByText(/1050 photos/).waitFor();
+    assert.equal(await page.locator('.mg-card').count(),30);
+    await button('Select').click();
+    await button('Select all shown').click();
+    assert.equal(await page.getByRole('checkbox',{checked:true}).count(),30);
+    await button('Load more').scrollIntoViewIfNeeded();
+    await page.locator('.mg-card').nth(59).waitFor({state:'attached'});
+    assert.equal(await page.getByRole('checkbox',{checked:true}).count(),30);
+    assert.deepEqual(pages.slice(0,2),[0,30]);
+    await page.getByLabel('Search',{exact:true}).fill('Item 1049');
+    await button('Actions for Item 1049').waitFor();
+    assert.equal(await page.locator('.mg-card').count(),1);
+    assert.equal(await page.getByRole('checkbox',{checked:true}).count(),0);
+    console.log('PASS first 30, scroll cursor, no implicit selection, server search beyond page one');
   }
   await filter.change('All Media', 'All media');
   await page.unroute(pattern, handler);
