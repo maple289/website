@@ -1,14 +1,48 @@
-"""Remove TUS receipts only for confirmed, completed video deletions.
+"""Remove TUS receipts after publication or confirmed video deletion.
 
 Storage deletes payloads/catalog rows through its API, but its local TUS store
 can leave an upload-receipt JSON after the payload is gone. Never remove payloads.
 """
+import datetime
 import json
+import stat
 import logging
 import os
 import pathlib
 import time
 import uuid
+
+
+def remove_receipt(receipt, base, bucket):
+    payload = receipt.with_suffix('')
+    version = str(uuid.UUID(payload.name))
+    if receipt.name != version + '.json' or os.path.lexists(payload):
+        return False
+    info = receipt.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 65536:
+        return False
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+    with os.fdopen(os.open(receipt, flags), 'rb') as stream:
+        if os.fstat(stream.fileno()) != info:
+            return False
+        data = json.loads(stream.read(65537))
+    expected = base.name + '/' + payload.relative_to(base).as_posix()
+    if not isinstance(data, dict) or data.get('id') != expected:
+        return False
+    # Current Supabase receipts include the exact staging object in metadata.
+    # Legacy receipts may only have a tenant-qualified id.
+    if bucket == 'staging' or 'metadata' in data:
+        meta = data.get('metadata')
+        if (not isinstance(meta, dict) or meta.get('bucketName') != bucket
+                or meta.get('objectName') != receipt.parent.relative_to(base / bucket).as_posix()):
+            return False
+    current = receipt.lstat()
+    if (not os.path.samestat(current, info) or current.st_mtime_ns != info.st_mtime_ns
+            or current.st_size != info.st_size or current.st_nlink != 1
+            or receipt.parent.resolve(strict=True) != receipt.parent or os.path.lexists(payload)):
+        return False
+    receipt.unlink()
+    return True
 
 
 def clean_receipts(base, records):
@@ -18,29 +52,56 @@ def clean_receipts(base, records):
         owner = str(uuid.UUID(row['owner']))
         for job in set(row['ids']):
             job = str(uuid.UUID(job))
-            for kind in ('source', 'preview'):
-                directory = base / 'media-staging' / owner / job / kind
-                if not directory.resolve().is_relative_to(base):
+            for bucket in ('media-staging', 'staging'):
+                prefix = ('uploads/' if bucket == 'staging' else '') + owner + '/' + job
+                if 'bucket' in row and (bucket != row['bucket'] or prefix != row['prefix']):
                     continue
-                for receipt in directory.glob('*.json'):
-                    if receipt.is_symlink() or not receipt.resolve().is_relative_to(base):
+                for kind in ('source', 'preview'):
+                    directory = base / bucket / prefix / kind
+                    if not directory.is_dir() or directory.resolve() != directory:
                         continue
-                    payload = receipt.with_suffix('')
-                    if payload.exists() or payload.is_symlink():
-                        continue
-                    try:
-                        uuid.UUID(payload.name)
-                        data = json.loads(receipt.read_text())
-                        expected = base.name + '/' + str(payload.relative_to(base))
-                        if data.get('id') != expected:
+                    for receipt in directory.glob('*.json'):
+                        try:
+                            removed += int(remove_receipt(receipt, base, bucket))
+                        except (ValueError, OSError, RecursionError):
                             continue
-                        # Check again immediately before removing metadata.
-                        if not payload.exists():
-                            receipt.unlink()
-                            removed += 1
-                    except (ValueError, OSError):
-                        continue
     return removed
+
+
+def sweep(base, fetch, cursors, since):
+    # Recent completions first. Also rotate through history in bounded pages
+    # for restarts, missed events and payloads that still existed on first pass.
+    count = 0
+    for table in ('media_upload_jobs', 'video_deletions'):
+        uploads = table == 'media_upload_jobs'
+        stamp = 'finished_at' if uploads else 'completed_at'
+        fields = 'id,owner_id,input_bucket,input_prefix,status' if uploads else 'id,owner_id,staging_ids'
+        params = {'select': fields + ',' + stamp, 'limit': 250}
+        if uploads:
+            params['status'] = 'eq.complete'
+        for recent in (True, False):
+            query = dict(params)
+            if recent:
+                query.update({stamp: 'gte.' + since, 'order': stamp + '.desc,id'})
+            else:
+                query.update({stamp: 'not.is.null', 'order': 'id'})
+                if cursors.get(table):
+                    query['id'] = 'gt.' + cursors[table]
+            rows = fetch(table, query)
+            records = []
+            for row in rows:
+                if not row.get(stamp):
+                    continue
+                if uploads:
+                    if row.get('status') == 'complete':
+                        records.append(dict(owner=row['owner_id'], ids=[row['id']],
+                                            bucket=row['input_bucket'], prefix=row['input_prefix']))
+                else:
+                    records.append(dict(owner=row['owner_id'], ids=[row['id'], *row['staging_ids']]))
+            count += clean_receipts(base, records)
+            if not recent:
+                cursors[table] = rows[-1]['id'] if len(rows) == params['limit'] else None
+    return count
 
 
 def main():
@@ -52,26 +113,23 @@ def main():
     key = os.environ['SUPABASE_SERVICE_ROLE_KEY']
     url = os.environ['SUPABASE_URL'].rstrip('/')
     logging.basicConfig(level=logging.INFO, format='%(message)s')
+
+    def fetch(table, params):
+        response = requests.get(url + '/rest/v1/' + table, params=params,
+                                headers={'apikey': key, 'Authorization': 'Bearer ' + key}, timeout=(10, 20))
+        response.raise_for_status()
+        return response.json()
+
+    cursors = {}
     while True:
         try:
-            offset, count = 0, 0
-            while True:
-                response = requests.get(url + '/rest/v1/video_deletions',
-                    params={'select': 'id,owner_id,staging_ids', 'completed_at': 'not.is.null',
-                            'order': 'requested_at,id', 'limit': 1000, 'offset': offset},
-                    headers={'apikey': key, 'Authorization': 'Bearer ' + key}, timeout=(10, 60))
-                response.raise_for_status()
-                rows = response.json()
-                count += clean_receipts(base, [{'owner': row['owner_id'],
-                    'ids': [row['id'], *row['staging_ids']]} for row in rows])
-                if len(rows) < 1000:
-                    break
-                offset += len(rows)
+            since = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=3)
+            count = sweep(base, fetch, cursors, since.isoformat())
             if count:
-                logging.info(json.dumps({'operation': 'deleted_upload_receipt_cleanup', 'removed': count}))
+                logging.info(json.dumps({'operation': 'media_upload_receipt_cleanup', 'removed': count}))
         except Exception as error:
             # HTTP exception strings can include endpoints. Never emit secrets or paths.
-            logging.error(json.dumps({'operation': 'deleted_upload_receipt_cleanup',
+            logging.error(json.dumps({'operation': 'media_upload_receipt_cleanup',
                                       'result': 'error', 'type': type(error).__name__}))
         pathlib.Path('/tmp/receipt-heartbeat').touch()
         time.sleep(60)

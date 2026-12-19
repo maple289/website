@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { RotateCw, Play, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { RotateCw, Play, X, CloudUpload, ChevronDown } from 'lucide-react';
 import { formatBytes } from '@/lib/types';
 import { useDeleteConfirmation } from '@/lib/deleteConfirmation';
 import { savedUploadOffset, resumeMedia, type UploadIntent } from '@/lib/mediaUploads';
@@ -80,7 +80,8 @@ function ResumeControl({ job, owner, busy, resume }: {
 export function UploadRecovery({kind, owner}: {kind:'video'|'photo';owner:string}) {
   const { requestDelete } = useDeleteConfirmation();
   const [jobs,setJobs] = useState<UploadIntent[]>([]);
-  const panel = useRef<HTMLDetailsElement>(null);
+  const panelId = useId();
+  const [expanded, setExpanded] = useState(false);
   const [unavailable,setUnavailable] = useState(false);
   const [progress,setProgress] = useState('');
   const [notice,setNotice] = useState('');
@@ -95,8 +96,8 @@ export function UploadRecovery({kind, owner}: {kind:'video'|'photo';owner:string
     if (error || !Array.isArray(data)) return;
     const rows = data as UploadIntent[];
     const changed = rows.some(row => row.status === 'ready' && last.current.some(old => old.id === row.id && old.status !== 'ready'));
-    if (panel.current && rows.some(row => interrupted(row) && !last.current.some(old=>old.id===row.id && interrupted(old)))) {
-      panel.current.open = true;
+    if (rows.some(row => interrupted(row) && !last.current.some(old=>old.id===row.id && interrupted(old)))) {
+      setExpanded(true);
     }
     last.current = rows;
     setJobs(rows);
@@ -144,10 +145,18 @@ export function UploadRecovery({kind, owner}: {kind:'video'|'photo';owner:string
     {unavailable && <p role="status" className="mb-2 text-sm text-amber-800">Recent uploads unavailable.
       <button type="button" className="min-h-11 px-3 underline" onClick={()=>void refresh()}>Retry</button>
     </p>}
-    <details ref={panel} hidden={!jobs.length} className="mb-3 text-sm">
-      <summary className={'cursor-pointer py-3 ' + (waiting.length ? 'font-semibold text-amber-800' : '')}>
-        Recent uploads ({jobs.length}){waiting.length ? ' · ' + waiting.length + (waiting.length === 1 ? ' needs attention' : ' need attention') : ''}
-      </summary>
+    {jobs.length > 0 && <>
+      <button type="button" aria-expanded={expanded} aria-controls={panelId}
+        onClick={() => setExpanded(open => !open)}
+        className={'inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors ' +
+          (waiting.length ? 'border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100' :
+            'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100')}>
+        <CloudUpload size={18} className="shrink-0" aria-hidden="true"/>
+        <span>Recent uploads ({jobs.length}){waiting.length > 0 &&
+          <span className="block text-xs">{waiting.length} {waiting.length === 1 ? 'needs' : 'need'} attention</span>}</span>
+        <ChevronDown size={16} className={expanded ? 'rotate-180' : ''} aria-hidden="true"/>
+      </button>
+      <div id={panelId} hidden={!expanded} className="min-w-0 basis-full max-h-[55dvh] overflow-y-auto text-sm">
       {notice && <p role="status">{notice}</p>}
       {progress && <p role="status">{progress}</p>}
       {jobs.map(job=>interrupted(job) ? (
@@ -171,6 +180,7 @@ export function UploadRecovery({kind, owner}: {kind:'video'|'photo';owner:string
           <p className="mt-1 text-xs wrap-anywhere">Upload ID · {job.id}</p>
         </div>
       ) : <div className="py-2 wrap-anywhere" key={job.id}>{job.name} · {labels[job.status] ?? job.status} · {job.id}</div>)}
-    </details>
+      </div>
+    </>}
   </>;
 }

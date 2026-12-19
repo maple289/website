@@ -33,6 +33,7 @@ export async function testGalleryAlbums(page, base, owner, width) {
       return route.abort();
     }
 
+    if (op === 'media_intent_status') return respond([{ id: rows[0].id, name: 'Recent fixture', status: 'ready' }]);
     if (op === 'gallery_page') {
       const q = route.request().postDataJSON();
       if (large) {
@@ -106,6 +107,12 @@ export async function testGalleryAlbums(page, base, owner, width) {
   for (const kind of ['video', 'photo']) {
     rows[0].visibility = 'public';
     await gallery(kind);
+    const recent = page.locator('.mg-toolbar').getByRole('button', { name: 'Recent uploads (1)' });
+    await recent.click();
+    await page.getByText(/Recent fixture · Ready/).waitFor();
+    assert.ok(await recent.evaluate(el => el.getBoundingClientRect().right <= window.innerWidth));
+    await recent.click();
+    assert.ok(await page.getByText(/Recent fixture · Ready/).isHidden());
     await button('2 albums for Lake').waitFor();
     if (width === 1366) {
       // A preference saved by the former Albums dropdown must survive the upgrade.

@@ -67,6 +67,7 @@ try{
     input.onchange=()=>void uploadVideo({user:{id:owner},file:input.files[0],fileName:'test',visibility:'private',onProgress:()=>{}});
     document.body.append(input);
   },owner);
+  assert.equal(await page.getByRole('button',{name:/Recent uploads/}).count(),0);
   const file={name:'test.mp4',mimeType:'video/mp4',buffer:bytes};
   await page.locator('input[type=file]').last().setInputFiles(file);
   await until(paused,'Initial PATCH');
@@ -76,7 +77,12 @@ try{
   page=await pageForUpload();
   const resume=page.getByRole('button',{name:'Resume',exact:true});
   await resume.waitFor();
-  assert.ok(await page.locator('details').evaluate(el=>el.open));
+  const recent=page.getByRole('button',{name:/Recent uploads/});
+  assert.equal(await recent.getAttribute('aria-expanded'),'true');
+  await recent.click();
+  assert.ok(await resume.isHidden());
+  await recent.press('Enter');
+  await resume.waitFor();
   await page.getByText(/94[.]5% saved/).waitFor();
   assert.equal(await page.getByRole('progressbar').getAttribute('value'),String(chunk));
   assert.equal(heads,1);
@@ -91,7 +97,7 @@ try{
   offline=false;
   await page.getByRole('button',{name:'Check again'}).click();
   await resume.waitFor();
-  const picker=page.locator('details input[type=file]');
+  const picker=page.getByLabel('Choose original for test');
   const wrong=Buffer.from(bytes);wrong[chunk+1]++;
   await picker.setInputFiles({...file,buffer:wrong});
   await page.getByText('Choose the same original file to resume.').waitFor();
@@ -112,7 +118,7 @@ try{
   assert.ok(heads>=4);assert.equal(posts,1);assert.equal(releases,1);
   job.status='ready';
   page=await pageForUpload();
-  await page.locator('summary').click();
+  await page.getByRole('button',{name:/Recent uploads/,expanded:false}).click();
   await page.getByText('test · Ready · '+job.id).waitFor();
   job.status='waiting';
   await page.evaluate(()=>localStorage.clear());

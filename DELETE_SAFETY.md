@@ -213,8 +213,10 @@ is empty before deleting records. Cancelled worker tasks terminate the decoder
 process group and release their local temporary directory before acknowledging.
 Completed upload jobs only refresh the video gallery; they never render Ready cards.
 
-After confirmed deletion completes, `media-receipt-cleanup` removes orphaned local
-TUS upload-receipt JSON files once their payload is absent. The private tombstone
+After successful media processing or confirmed video deletion, `media-receipt-cleanup`
+checks recent completions every minute and revisits history in bounded pages.
+It removes only matching orphaned TUS receipt JSON files under `staging/uploads`
+or legacy `media-staging` once the corresponding payload is absent. The private tombstone
 retains the upload/preview job IDs needed for this cleanup. The cleaner validates
 the owner, job, version and metadata identity, and never removes media payloads,
 saved uploads, unconfirmed records or receipts whose payload still exists.

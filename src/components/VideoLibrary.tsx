@@ -63,8 +63,7 @@ export function VideoLibrary({ searchTerm, onClearSearch }: { searchTerm: string
     <div className="mg-page">
       <GalleryToolbar title="My Videos" scope="Personal & Shared Library" subtitle={`${total} ${total === 1 ? 'video' : 'videos'} · Your uploads and videos shared with you or your groups.`} view={view} albums={albums} allowFilter actions={<><SelectButton selection={selection}/>
         <button onClick={() => { setDroppedFiles([]); setShowUpload(true); }} className="fluent-primary mg-upload"><Upload size={18} />Upload video</button>
-      </>} />
-      {user && <UploadRecovery kind="video" owner={user.id} />}
+      </>} recovery={user && <UploadRecovery key={user.id} kind="video" owner={user.id} />} />
       {albums.task && <GalleryAlbumDialog task={albums.task} albums={albums.card(albums.task.rows[0])}
         close={() => albums.setTask(undefined)} saved={() => { albums.setTask(undefined); void load(true); }} />}
       <BulkMediaActions selection={selection} deleted={done=>setVideos(prev=>prev.filter(v=>!done.has('video:'+v.id)))} refresh={() => load(true)}/>
