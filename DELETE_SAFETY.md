@@ -221,6 +221,13 @@ retains the upload/preview job IDs needed for this cleanup. The cleaner validate
 the owner, job, version and metadata identity, and never removes media payloads,
 saved uploads, unconfirmed records or receipts whose payload still exists.
 
+For those same confirmed jobs, the cleaner also attempts non-recursive `rmdir`
+on `source`, `preview` and finally the job UUID directory, including jobs whose
+receipts were removed on an earlier pass. It stops below the owner directory.
+On Linux, directory descriptors pin each component without following symlinks.
+The filesystem refuses removal when any entry remains or arrives concurrently.
+No user-created folder, live upload or permanent media path is a cleanup target.
+
 Other `.remove()` calls in uploads roll back newly created, uncommitted files after
 failed uploads; they never implement a user-facing Delete action. JavaScript
 Set/Map cleanup does not delete stored application content. There is no separate

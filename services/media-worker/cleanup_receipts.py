@@ -1,9 +1,11 @@
-"""Remove TUS receipts after publication or confirmed video deletion.
+"""Remove TUS receipts and empty staging directories after publication or confirmed video deletion.
 
 Storage deletes payloads/catalog rows through its API, but its local TUS store
 can leave an upload-receipt JSON after the payload is gone. Never remove payloads.
 """
+import contextlib
 import datetime
+import errno
 import json
 import stat
 import logging
@@ -45,9 +47,49 @@ def remove_receipt(receipt, base, bucket):
     return True
 
 
-def clean_receipts(base, records):
-    base = pathlib.Path(base).resolve()
+def prune_job(base, bucket, prefix):
+    """Only rmdir the two known leaves and their job. Never walk up to the owner."""
+    job = base / bucket / prefix
     removed = 0
+    try:
+        if not job.is_dir() or job.resolve(strict=True) != job:
+            return 0
+        with contextlib.ExitStack() as stack:
+            parent = directory = None
+            if os.name == 'posix':
+                # Anchor each lookup to an open directory on the Storage mount.
+                flags = os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW
+                directory = os.open(base, flags)
+                stack.callback(os.close, directory)
+                device = os.fstat(directory).st_dev
+                for part in job.relative_to(base).parts:
+                    parent = directory
+                    directory = os.open(part, flags, dir_fd=parent)
+                    stack.callback(os.close, directory)
+                    if os.fstat(directory).st_dev != device:
+                        return 0
+            for path, fd in ((job / 'source', directory), (job / 'preview', directory), (job, parent)):
+                try:
+                    if fd is None and (path.is_symlink() or path.is_junction() or path.resolve() != path):
+                        continue
+                    # The filesystem checks emptiness at removal time, including hidden files.
+                    os.rmdir(path.name if fd is not None else path, dir_fd=fd)
+                    removed += 1
+                except OSError as exc:
+                    if exc.errno not in (errno.ENOENT, errno.ENOTEMPTY, errno.EEXIST, errno.ENOTDIR):
+                        raise
+    except (OSError, RuntimeError) as exc:
+        if not isinstance(exc, FileNotFoundError):
+            logging.warning(json.dumps({'operation': 'media_staging_prune', 'error': type(exc).__name__}))
+    return removed
+
+
+def clean_receipts(base, records):
+    base = pathlib.Path(base).absolute()
+    if base.resolve() != base:
+        return 0
+    removed = 0
+    directories = 0
     for row in records:
         owner = str(uuid.UUID(row['owner']))
         for job in set(row['ids']):
@@ -65,6 +107,10 @@ def clean_receipts(base, records):
                             removed += int(remove_receipt(receipt, base, bucket))
                         except (ValueError, OSError, RecursionError):
                             continue
+                # Also visit previously emptied jobs, even when no receipt remains.
+                directories += prune_job(base, bucket, prefix)
+    if directories:
+        logging.info(json.dumps({'operation': 'media_staging_prune', 'directories': directories}))
     return removed
 
 

@@ -1,12 +1,93 @@
 import json
+import os
 import pathlib
 import tempfile
 import unittest
+from unittest.mock import patch
 import uuid
 from cleanup_receipts import clean_receipts, sweep
 
 
 class ReceiptCleanupTests(unittest.TestCase):
+    def test_prune_only_completed_job_directories_in_both_layouts(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = pathlib.Path(temporary).resolve() / 'tenant'
+            owner, job, other = [str(uuid.uuid4()) for _ in range(3)]
+            current = base / 'staging' / 'uploads' / owner / job
+            legacy = base / 'media-staging' / owner / job
+            sibling = current.parent / other
+            library = base / 'users' / owner / 'videos' / job
+            for path in (current / 'source', current / 'preview', legacy, sibling, library):
+                path.mkdir(parents=True)
+            record = dict(id=job, owner_id=owner, input_bucket='staging',
+                          input_prefix=f'uploads/{owner}/{job}', status='processing', finished_at=None)
+            deletion = dict(id=job, owner_id=owner, staging_ids=[], completed_at=None)
+
+            def fetch(table, query):
+                return [record] if table == 'media_upload_jobs' else [deletion]
+
+            def tick():
+                self.assertEqual(sweep(base, fetch, {}, 'now'), 0)
+
+            tick()
+            self.assertTrue((current / 'source').is_dir())
+            record.update(status='error', finished_at='now')
+            tick()
+            self.assertTrue((current / 'preview').is_dir())
+            record.update(status='complete', input_prefix=f'uploads/{owner}/{other}')
+            tick()
+            self.assertTrue(current.is_dir())
+            record.update(input_prefix=f'uploads/{owner}/{job}')
+            tick()
+            self.assertFalse(current.exists())
+            self.assertTrue(legacy.is_dir())
+            deletion.update(completed_at='now')
+            tick()
+            tick()
+            self.assertFalse(legacy.exists())
+            for path in (current.parent, legacy.parent, sibling, library):
+                self.assertTrue(path.is_dir())
+
+    def test_no_recursive_deletion_even_when_file_arrives_during_cleanup(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = pathlib.Path(temporary).resolve() / 'tenant'
+            owner, job = str(uuid.uuid4()), str(uuid.uuid4())
+            folder = base / 'staging' / 'uploads' / owner / job
+            source, preview = folder / 'source', folder / 'preview'
+            source.mkdir(parents=True)
+            preview.mkdir()
+            (preview / '.hidden').write_bytes(b'keep')
+            (folder / 'unknown').mkdir()
+            original = os.rmdir
+
+            def race(path, **kwargs):
+                if pathlib.Path(path).name == 'source':
+                    (source / 'late').write_bytes(b'in flight')
+                return original(path, **kwargs)
+
+            with patch('cleanup_receipts.os.rmdir', side_effect=race):
+                clean_receipts(base, [dict(owner=owner, ids=[job])])
+            self.assertEqual((source / 'late').read_bytes(), b'in flight')
+            self.assertEqual((preview / '.hidden').read_bytes(), b'keep')
+            self.assertTrue((folder / 'unknown').is_dir())
+
+    def test_never_follow_staging_links(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = pathlib.Path(temporary).resolve() / 'tenant'
+            owner, job = str(uuid.uuid4()), str(uuid.uuid4())
+            folder = base / 'staging' / 'uploads' / owner / job
+            outside = base / 'users' / owner
+            (outside / 'source').mkdir(parents=True)
+            folder.parent.mkdir(parents=True)
+            if os.name == 'nt':
+                import _winapi
+                _winapi.CreateJunction(str(outside), str(folder))
+            else:
+                folder.symlink_to(outside, target_is_directory=True)
+            clean_receipts(base, [dict(owner=owner, ids=[job])])
+            self.assertTrue(folder.is_symlink() or folder.is_junction())
+            self.assertTrue((outside / 'source').is_dir())
+
     def test_only_confirmed_missing_payload_receipts(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = pathlib.Path(temporary) / 'tenant'
@@ -27,6 +108,7 @@ class ReceiptCleanupTests(unittest.TestCase):
             self.assertEqual(clean_receipts(base, [{'owner': owner, 'ids': [job]}]), 2)
             self.assertFalse(removed.exists())
             self.assertFalse(preview.exists())
+            self.assertFalse(preview.parent.exists())
             for path in (saved, wrong, other):
                 self.assertTrue(path.exists())
             self.assertEqual(saved.with_suffix('').read_bytes(), b'saved content')

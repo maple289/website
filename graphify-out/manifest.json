@@ -553,9 +553,9 @@
     "semantic_hash": "02f7e5eb03f811df637c01443b99cdbf"
   },
   "services/media-worker/cleanup_receipts.py": {
-    "mtime": 1797708555.4558754,
-    "seen": 1797708729.1491406,
-    "ast_hash": "0daa3d0993886219e53d7f7d9e2b2a40",
+    "mtime": 1797719357.4588003,
+    "seen": 1797719421.3392963,
+    "ast_hash": "918371a75beb07de675d7fe20428f0ea",
     "semantic_hash": ""
   },
   "services/media-worker/test_bitrate.py": {
@@ -565,9 +565,9 @@
     "semantic_hash": "b72631406b5a1e88b0855db2bc02db86"
   },
   "services/media-worker/test_cleanup_receipts.py": {
-    "mtime": 1797708639.0535078,
-    "seen": 1797708729.1491463,
-    "ast_hash": "4fdae4e215b40af62aabf5f542e877d7",
+    "mtime": 1797719399.801311,
+    "seen": 1797719421.3393056,
+    "ast_hash": "d2b2cc5a57341897005b6341aaec0d80",
     "semantic_hash": ""
   },
   "services/media-worker/test_validation.py": {
@@ -2413,9 +2413,9 @@
     "semantic_hash": ""
   },
   "DELETE_SAFETY.md": {
-    "mtime": 1797708584.9052873,
-    "seen": 1797708729.1496518,
-    "ast_hash": "013287e963402c4ef1e516bdb4c34d99",
+    "mtime": 1797719399.9267719,
+    "seen": 1797719421.3401885,
+    "ast_hash": "e1e352b617ba9b5f607ef9cdb39dc822",
     "semantic_hash": ""
   },
   "DEPLOYMENT.md": {
