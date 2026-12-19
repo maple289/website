@@ -7,6 +7,7 @@ export async function testGalleryAlbums(page, base, owner, width) {
   const dialog = page.getByRole('dialog');
   const confirm = page.getByRole('alertdialog');
   const filter = galleryFilter(page);
+  const deleteRequests = [];
   const rows = ['Lake', 'Sun', 'Guest'].map((file_name, i) => ({
     id: crypto.randomUUID(), owner_id: i === 2 ? 'guest' : owner, file_name, file_size: 1024,
     visibility: i === 2 ? 'public' : 'private', processing_status: 'ready', created_at: '2026-01-01',
@@ -27,6 +28,10 @@ export async function testGalleryAlbums(page, base, owner, width) {
     const op = url.pathname.split('/').pop();
     const params = url.searchParams;
     const respond = json => route.fulfill({ json });
+    if (op === 'delete-photo' || op === 'delete-video') {
+      deleteRequests.push(op);
+      return route.abort();
+    }
 
     if (op === 'gallery_page') {
       const q = route.request().postDataJSON();
@@ -121,7 +126,17 @@ export async function testGalleryAlbums(page, base, owner, width) {
     assert.deepEqual(await filter.counts(),
       ['All Media (3)', 'Not in Albums (1)', 'In Albums (1)']);
     assert.ok(await filter.trigger.evaluate(el => el.getBoundingClientRect().right <= window.innerWidth));
+    await button('Actions for Lake').click();
+    await menu('Delete permanently').click();
+    await confirm.getByText('Delete ' + kind, { exact: true }).waitFor();
+    await confirm.getByText(/This cannot be undone/).waitFor();
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await confirm.waitFor({ state: 'hidden' });
+    await button('Actions for Lake').waitFor();
+    assert.deepEqual(deleteRequests, []);
     await button('Actions for Guest').click();
+    await menu('Download').waitFor();
+    assert.equal(await page.getByRole('menuitem', { name: /^Delete/ }).count(), 0);
     assert.equal(await menu('Add to Album').count(), 0);
     await page.keyboard.press('Escape');
     await button('Select').click();

@@ -74,7 +74,7 @@ export function MediaContentMenu({ kind, item, onPreview, onEdit, onDelete, onAd
     } });
   if (owned && ready) actions.push({ id: 'temporary', label: 'Create 24-hour share link', icon: <Link size={16} />, disabled: busy, run: () => setDialog('temporary') });
   if (ready) actions.push({ id: 'download', label: 'Download', icon: <Download size={16} />, disabled: busy, run: () => void run(download) });
-  if (owned) actions.push({ id: 'delete', label: 'Delete', icon: <Trash2 size={16} />, danger: true, disabled: busy, run: remove });
+  if (owned) actions.push({ id: 'delete', label: onDelete ? 'Delete permanently' : 'Delete', icon: <Trash2 size={16} />, danger: true, disabled: busy, run: remove });
   if (!user) return null;
   return <>
     <ContentContextMenu name={item.file_name} actions={actions} className="content-menu-card" />
