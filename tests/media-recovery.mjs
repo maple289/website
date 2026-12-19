@@ -8,13 +8,13 @@ const base=process.env.TEST_BASE_URL;
 assert.match(base,/^http:\/\/127[.]0[.]0[.]1:\d+$/);
 const owner='11111111-1111-4111-8111-111111111111';
 const chunk=6*1024*1024;
-const bytes=Buffer.alloc(chunk+65536);
+const bytes=Buffer.alloc(Math.round(chunk/0.945));
 readFileSync('tests/fixtures/media-valid.mp4').copy(bytes);
 const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*',
   'Access-Control-Expose-Headers':'Upload-Length,Upload-Offset,Location,Tus-Resumable',
   'Tus-Resumable':'1.0.0','Upload-Length':String(bytes.length)};
 let job, posts=0, heads=0, patches=0, releases=0, position=0;
-let first, last;
+let first, last, offline=false;
 const paused=new Promise(resolve=>{first=resolve;});
 const complete=new Promise(resolve=>{last=resolve;});
 await context.route('https://fonts.googleapis.com/**',r=>r.abort());
@@ -36,6 +36,7 @@ await context.route(/^https:\/\/upload-test(?:[.]storage)?[.]supabase[.]co\//, a
   }
   if(request.method()==='HEAD'){
     heads++;
+    if(offline) return route.fulfill({status:404});
     return route.fulfill({status:200,headers:{...headers,'Upload-Offset':String(position)}});
   }
   assert.equal(request.method(),'PATCH');
@@ -73,19 +74,52 @@ try{
   assert.equal(position,chunk);
   assert.equal(releases,0);
   page=await pageForUpload();
-  await page.locator('summary').click();
+  const resume=page.getByRole('button',{name:'Resume',exact:true});
+  await resume.waitFor();
+  assert.ok(await page.locator('details').evaluate(el=>el.open));
+  await page.getByText(/94[.]5% saved/).waitFor();
+  assert.equal(await page.getByRole('progressbar').getAttribute('value'),String(chunk));
+  assert.equal(heads,1);
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  const dialog=page.getByRole('alertdialog');
+  await page.keyboard.press('Escape');
+  await dialog.getByRole('button',{name:'Keep upload'}).click();
+  offline=true;
+  await page.reload();
+  await page.getByText(/Could not verify saved progress/).waitFor();
+  assert.equal(await resume.count(),0);
+  offline=false;
+  await page.getByRole('button',{name:'Check again'}).click();
+  await resume.waitFor();
   const picker=page.locator('details input[type=file]');
   const wrong=Buffer.from(bytes);wrong[chunk+1]++;
   await picker.setInputFiles({...file,buffer:wrong});
   await page.getByText('Choose the same original file to resume.').waitFor();
-  assert.equal(heads,0);
+  assert.equal(patches,1);
+  await resume.waitFor();
+  // Session expires between viewing the checkpoint and selecting the original.
+  offline=true;
   await picker.setInputFiles(file);
+  await page.getByText(/Could not verify saved progress/).waitFor();
+  assert.equal(posts,1);
+  assert.equal(patches,1);
+  offline=false;
+  await page.getByRole('button',{name:'Check again'}).click();
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),resume.click()]);
+  await chooser.setFiles(file);
   await until(complete,'Resume');
   await page.close();
-  assert.equal(heads,1);assert.equal(posts,1);assert.equal(releases,1);
+  assert.ok(heads>=4);assert.equal(posts,1);assert.equal(releases,1);
   job.status='ready';
   page=await pageForUpload();
   await page.locator('summary').click();
   await page.getByText('test · Ready · '+job.id).waitFor();
+  job.status='waiting';
+  await page.evaluate(()=>localStorage.clear());
+  await page.reload();
+  await page.getByText(/No saved session here/).waitFor();
+  await page.getByRole('button',{name:'Upload from start'}).waitFor();
+  assert.equal(posts,1);
+  console.log('PASS auto-open, saved percentage, guarded cancellation, unavailable HEAD, missing session');
   console.log('PASS real TUS client, two closed tabs, wrong file rejected, confirmed HEAD offset, lost final ACK, same upload ID');
 } finally {await browser.close();}

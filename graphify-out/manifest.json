@@ -751,9 +751,9 @@
     "semantic_hash": "70fd2f44df02aa99a6f8893ec545c2ce"
   },
   "src/components/MediaContentMenu.tsx": {
-    "mtime": 1797168992.1628728,
-    "seen": 1797184990.3690517,
-    "ast_hash": "22c820d841f11e4848e064dccaee9ba9",
+    "mtime": 1797693227.4202528,
+    "seen": 1797693313.8692474,
+    "ast_hash": "dfd29c5ed12b91fd2ed32b8d519d829d",
     "semantic_hash": ""
   },
   "src/components/MediaEditFields.tsx": {
@@ -1237,9 +1237,9 @@
     "semantic_hash": "8d28675367c300ef658fa7cc3379516e"
   },
   "src/lib/mediaUploads.ts": {
-    "mtime": 1797630544.7685494,
-    "seen": 1797630772.2824397,
-    "ast_hash": "a813d19fc695705052945501b8be580b",
+    "mtime": 1797692980.5390203,
+    "seen": 1797693039.3114057,
+    "ast_hash": "30903ab99d459c9aad23be18333659a3",
     "semantic_hash": ""
   },
   "src/lib/mediaValidation.ts": {
@@ -2053,10 +2053,10 @@
     "semantic_hash": "c6e343150dd0cadb857c1dfcc8fd3d49"
   },
   "tests/settings-navigation.mjs": {
-    "mtime": 1790526204.0498366,
-    "seen": 1795317444.3403857,
-    "ast_hash": "ee7cc9d3d08be20d16b5851a4d87af65",
-    "semantic_hash": "ee7cc9d3d08be20d16b5851a4d87af65"
+    "mtime": 1797645468.3652482,
+    "seen": 1797645474.4653957,
+    "ast_hash": "3d0f0d2de28f3fbdab0a743beaf0625e",
+    "semantic_hash": ""
   },
   "tests/shared-image-gateway.mjs": {
     "mtime": 1794716853.4575033,
@@ -4117,9 +4117,9 @@
     "semantic_hash": ""
   },
   "tests/gallery-albums.mjs": {
-    "mtime": 1797641397.5035536,
-    "seen": 1797641405.8878565,
-    "ast_hash": "8fb1a9ab8898174fa2956f84340e0960",
+    "mtime": 1797693227.5526562,
+    "seen": 1797693313.8695457,
+    "ast_hash": "e23d446c2c13f3cacd29006817947d74",
     "semantic_hash": ""
   },
   "src/components/GalleryFilter.tsx": {
@@ -4297,9 +4297,9 @@
     "semantic_hash": ""
   },
   "src/components/UploadRecovery.tsx": {
-    "mtime": 1797630371.8049371,
-    "seen": 1797630772.282368,
-    "ast_hash": "20fb1257d97013dc72b15b2006e47188",
+    "mtime": 1797692913.9551096,
+    "seen": 1797693039.3113277,
+    "ast_hash": "5374a783e61d4504153b073f1158bb5b",
     "semantic_hash": ""
   },
   "src/hooks/useGalleryPage.tsx": {
@@ -4351,9 +4351,15 @@
     "semantic_hash": ""
   },
   "tests/media-recovery.mjs": {
-    "mtime": 1797630489.3951204,
-    "seen": 1797630772.2826662,
-    "ast_hash": "ead546e0d15595d14b293dbf9acf648c",
+    "mtime": 1797692980.5390203,
+    "seen": 1797693039.3116283,
+    "ast_hash": "f12237b0364c6d4db68a945abc41dade",
+    "semantic_hash": ""
+  },
+  "GALLERY_DURABILITY.md": {
+    "mtime": 1797641531.0347395,
+    "seen": 1797645474.4654613,
+    "ast_hash": "5971bd3c5273e75fb63dae1127221470",
     "semantic_hash": ""
   },
   "package-lock.json": {

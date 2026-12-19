@@ -81,18 +81,21 @@ async function validatedUpload(options: Options, kind: 'video' | 'photo' | 'prev
   if (error) throw new Error(error.message);
   const intent = { ...destination, id } as UploadIntent;
   checkDestination(intent, user.id);
-  window.dispatchEvent(new Event('media-intent'));
   onPhase?.('Uploading');
   // Stage the optional cover first. A resumed source never needs a generated
   // cover to be reconstructed from browser state.
   if (previewBlob) {
     const result = await uploadObject(intent.bucket, intent.prefix + '/preview', previewBlob, previewBlob.type, () => {});
-    if (result.error) throw new Error(result.error.message);
+    if (result.error) {
+      window.dispatchEvent(new Event('media-intent'));
+      throw new Error(result.error.message);
+    }
   }
   let transferError: unknown;
   try {
     await sendSource(file, intent, user.id, pct => onProgress(Math.round(pct * .9)));
   } catch (cause) { transferError = cause; }
+  window.dispatchEvent(new Event('media-intent'));
   onProgress(95);
   for (let attempt = 0; ; attempt++) {
     const { data, error: statusError } = await Promise.resolve(supabase.rpc('media_intent_status', {p_id:id}))
@@ -135,10 +138,12 @@ export type UploadIntent = {
   digest: string; kind: 'video' | 'photo'; status: string; error?: string;
 };
 
+const chunkBytes = 6 * 1024 * 1024;
+
 // Hash every byte with bounded memory, including same-size, same-name files.
 async function fileDigest(file: File) {
   const chunks: Uint8Array[] = [];
-  const block = 6 * 1024 * 1024;
+  const block = chunkBytes;
   for (let offset = 0; offset < file.size; offset += block) {
     const data = await file.slice(offset,offset+block).arrayBuffer();
     chunks.push(new Uint8Array(await crypto.subtle.digest('SHA-256',data)));
@@ -149,7 +154,7 @@ async function fileDigest(file: File) {
   return Array.from(digest, b => b.toString(16).padStart(2,'0')).join('');
 }
 
-function checkDestination(intent: UploadIntent, owner: string) {
+function checkDestination(intent: Pick<UploadIntent, 'bucket' | 'id' | 'prefix'>, owner: string) {
   if (!['media-staging','staging'].includes(intent.bucket)
     || intent.prefix !== (intent.bucket === 'staging' ? 'uploads/' : '') + owner + '/' + intent.id) {
     throw new Error('Upload destination unavailable. Refresh your gallery.');
@@ -159,15 +164,19 @@ function checkDestination(intent: UploadIntent, owner: string) {
 async function sendSource(file: File, intent: UploadIntent, owner: string, progress: (pct:number)=>void) {
   checkDestination(intent, owner);
   const path = intent.prefix + '/source';
-  if (file.size > 6 * 1024 * 1024) return uploadLargeFile(file, intent.bucket, path, file.type, progress);
+  if (file.size > chunkBytes) return uploadLargeFile(file, intent.bucket, path, file.type, progress);
   const { error } = await uploadObject(intent.bucket, path, file, file.type, progress);
   if (error) throw new Error(error.message);
 }
 
-export async function resumeMedia(file: File, intent: UploadIntent, owner: string, progress: (pct:number)=>void) {
+export async function resumeMedia(file: File, intent: UploadIntent, owner: string, progress: (pct:number)=>void, fromStart = false) {
   if (intent.status !== 'waiting' || file.size !== Number(intent.bytes) || await fileDigest(file) !== intent.digest)
     throw new Error('Choose the same original file to resume.');
   await validateMediaFile(file,intent.kind);
+  checkDestination(intent, owner);
+  if (!fromStart && file.size > chunkBytes) {
+    return uploadLargeFile(file, intent.bucket, intent.prefix + '/source', file.type, progress, owner);
+  }
   await sendSource(file, intent, owner, progress);
 }
 export async function uploadVideo(options: Options) { await validatedUpload(options,'video'); }
@@ -177,35 +186,65 @@ export async function uploadValidatedPreview(file: File, user: Options['user'], 
   if (!result.path) throw new Error('No validated preview was produced.');
   return result.path;
 }
+function transferLocation(bucket: StagingBucket, bucketPath: string) {
+  const parsedSupabaseUrl = new URL(import.meta.env.VITE_SUPABASE_URL ?? '');
+  const storageEndpoint = parsedSupabaseUrl.hostname.endsWith('.supabase.co')
+    ? `https://${parsedSupabaseUrl.hostname.split('.')[0]}.storage.supabase.co/storage/v1/upload/resumable`
+    : new URL('/storage/v1/upload/resumable', parsedSupabaseUrl).toString();
+
+  const key = 'media-tus:' + storageEndpoint + ':' + bucket + ':' + bucketPath;
+  let previous: string | null = null;
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved && approvedSession(saved,storageEndpoint,parsedSupabaseUrl.origin)) {
+      const encoded = saved.split('/').pop()!;
+      const identity = atob(encoded.replace(/-/g,'+').replace(/_/g,'/'));
+      const expected = bucket + '/' + bucketPath + '/';
+      if (identity.startsWith(expected) && /^[a-f0-9-]{36}$/i.test(identity.slice(expected.length))) previous = saved;
+    }
+  } catch { /* No usable session for this exact object. */ }
+  return { key, previous, storageEndpoint, parsedSupabaseUrl };
+}
+
+export async function savedUploadOffset(intent: Pick<UploadIntent, 'bucket' | 'id' | 'prefix' | 'bytes'>, owner: string, signal: AbortSignal) {
+  checkDestination(intent,owner);
+  const total = Number(intent.bytes);
+  if (total <= chunkBytes) return 'single' as const;
+  const { previous } = transferLocation(intent.bucket,intent.prefix + '/source');
+  if (!previous) return 'missing' as const;
+  const {data:{session}} = await supabase.auth.getSession();
+  if (!session || session.user.id !== owner) throw new Error('Session changed');
+  const response = await fetch(previous, {
+    method: 'HEAD', signal, cache: 'no-store', redirect: 'error', credentials: 'omit',
+    headers: { 'Tus-Resumable': '1.0.0', apikey: import.meta.env.VITE_SUPABASE_ANON_KEY ?? '',
+      authorization: 'Bearer ' + session.access_token },
+  });
+  const offset = response.headers.get('Upload-Offset');
+  const length = response.headers.get('Upload-Length');
+  if (!response.ok || !offset || !/^[0-9]+$/.test(offset) || !Number.isSafeInteger(Number(offset)) ||
+      !Number.isSafeInteger(total) || Number(offset) > total || (length !== null && Number(length) !== total)) {
+    throw new Error('Upload position unavailable');
+  }
+  return Number(offset);
+}
+
 async function uploadLargeFile(
   file: File,
   bucket: StagingBucket,
   bucketPath: string,
   mimeType: string,
   onProgress?: (pct: number) => void,
+  resumeOnly?: string,
 ): Promise<void> {
-  const supabaseUrl = import.meta.env.VITE_SUPABASE_URL ?? '';
   const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY ?? '';
   const { data: { session } } = await supabase.auth.getSession();
   if (!session?.access_token) throw new Error('You must be signed in to upload.');
 
-  const parsedSupabaseUrl = new URL(supabaseUrl);
-  const storageEndpoint = parsedSupabaseUrl.hostname.endsWith('.supabase.co')
-    ? `https://${parsedSupabaseUrl.hostname.split('.')[0]}.storage.supabase.co/storage/v1/upload/resumable`
-    : new URL('/storage/v1/upload/resumable', parsedSupabaseUrl).toString();
-
+  const { key, previous, storageEndpoint, parsedSupabaseUrl } = transferLocation(bucket,bucketPath);
+  if (resumeOnly && (!previous || session.user.id !== resumeOnly)) {
+    throw new Error('The saved session is unavailable. Use the original browser and account.');
+  }
   await new Promise<void>((resolve, reject) => {
-    const key = 'media-tus:' + storageEndpoint + ':' + bucket + ':' + bucketPath;
-    let previous: string | null = null;
-    try {
-      const saved = localStorage.getItem(key);
-      if (saved && approvedSession(saved,storageEndpoint,parsedSupabaseUrl.origin)) {
-        const encoded = saved.split('/').pop()!;
-        const identity = atob(encoded.replace(/-/g,'+').replace(/_/g,'/'));
-        const expected = bucket + '/' + bucketPath + '/';
-        if (identity.startsWith(expected) && /^[a-f0-9-]{36}$/i.test(identity.slice(expected.length))) previous = saved;
-      }
-    } catch { /* No usable session for this exact object. */ }
     const upload = new tus.Upload(file, {
       // tus-js-client reconciles Upload-Offset by HEAD before sending any PATCH.
       uploadUrl: previous ?? undefined,
@@ -214,7 +253,8 @@ async function uploadLargeFile(
           try { localStorage.setItem(key,upload.url); } catch { /* current tab only */ }
         }
       },
-      endpoint: storageEndpoint,
+      // A failed HEAD must never silently turn Resume into a fresh POST.
+      endpoint: resumeOnly ? undefined : storageEndpoint,
       retryDelays: [0, 3000, 5000, 10000, 20000],
       storeFingerprintForResuming: false,
       onBeforeRequest: async req => {
@@ -229,7 +269,7 @@ async function uploadLargeFile(
       },
       uploadDataDuringCreation: true,
       removeFingerprintOnSuccess: true,
-      chunkSize: 6 * 1024 * 1024,
+      chunkSize: chunkBytes,
       metadata: {
         bucketName: bucket,
         objectName: bucketPath,
