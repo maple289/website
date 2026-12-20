@@ -93,6 +93,8 @@ the dedicated media disk using filesystem snapshots or a second storage target.
 
 ## Network exposure
 
+For the independent Ubuntu access gate, see [Manual maintenance](MAINTENANCE.md).
+
 Expose only ports 80 and 443 to users. Supabase gateway, Studio, PostgreSQL, and
 other internal service ports should be blocked by the Ubuntu and perimeter
 firewalls. Studio should be accessed through an SSH tunnel or the server console.
