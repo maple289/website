@@ -21,7 +21,25 @@ if grep -q 'replace-with-generated-anon-key' "$app_env"; then
 fi
 
 export STREAMLY_PROJECT_ROOT="$project_root"
+export STREAMLY_RUNTIME_DIR="$runtime_dir"
+export STREAMLY_ETAG_CONTROL="$runtime_dir/video-etag"
+etag_enabled=${STREAMLY_VERSION_ETAG:-0}
+# A manual deploy on an initialized host must not silently remove the override.
+if [ -d "$STREAMLY_ETAG_CONTROL" ]; then etag_enabled=1; fi
+if [ "$etag_enabled" = 1 ]; then
+  if ! docker compose --env-file "$runtime_env" -f "$runtime_compose" config --images storage \
+      | grep -Fxq 'supabase/storage-api:v1.60.4'; then
+    echo 'Storage base changed. Validate and rebase the video ETag patch before deploying.' >&2
+    exit 1
+  fi
+  STREAMLY_ETAG_IMAGE=$(sh "$project_root/scripts/build-storage-etag.sh")
+  export STREAMLY_ETAG_IMAGE
+  sh "$project_root/scripts/video-etag.sh" init
+fi
 runtime_stack() {
+  if [ "$etag_enabled" = 1 ]; then
+    set -- -f "$project_root/deploy/storage-etag.compose.yml" "$@"
+  fi
   docker compose --env-file "$runtime_env" -f "$runtime_compose" \
     -f "$project_root/deploy/supabase-email.compose.yml" \
     -f "$project_root/deploy/supabase-auth.compose.yml" \
@@ -97,6 +115,21 @@ fi
 # A static /healthz alone cannot detect failed REST routing or database access.
 # The credential stays inside the worker; the probe requests no user records.
 runtime_stack exec -T media-worker python - < "$project_root/scripts/check-runtime-api.py"
+
+if [ "$etag_enabled" = 1 ]; then
+  runtime_stack up -d --no-deps --wait --wait-timeout 150 storage functions
+  mode=$(sh "$project_root/scripts/video-etag.sh" status)
+  test "$(runtime_stack exec -T storage cat /run/myhostage-etag/mode)" = "$mode"
+  video=$(runtime_stack exec -T db psql -U postgres -d postgres -XAtq -v ON_ERROR_STOP=1 -c \
+    "SELECT id FROM public.videos WHERE visibility='public' AND processing_status='ready'
+      AND storage_bucket='users' AND (processed_storage_path IS NOT NULL OR mime_type='video/mp4')
+      ORDER BY file_size LIMIT 1")
+  if [ -n "$video" ]; then
+    runtime_stack exec -T storage node - "$mode" "$video" < "$project_root/scripts/check-video-etag.cjs"
+  else
+    echo 'No public MP4 available. Skipped playback check.'
+  fi
+fi
 
 if grep -Eq '^VITE_FILE_OPERATIONS=true$' "$app_env"; then
   runtime_stack --profile file-operations up -d --wait --wait-timeout 180 file-operations

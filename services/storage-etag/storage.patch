@@ -1,0 +1,164 @@
+--- /dev/null
++++ b/src/http/routes/object/version-read.ts
+@@ -0,0 +1,63 @@
++import { createHash } from 'node:crypto'
++import { readFileSync } from 'node:fs'
++import type { FastifyRequest, FastifyReply } from 'fastify'
++import type { Obj } from '@storage/schemas'
++import { getConfig } from '../../../config'
++
++const buckets = new Set((process.env.STORAGE_VIDEO_VERSION_BUCKETS || '').split(',').map(x => x.trim()).filter(Boolean))
++const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
++type Plan = { tag: string; range?: string; status?: 304 | 412 | 409 }
++
++// Parse entity-tag lists, not arbitrary substrings. Opaque tags can contain commas.
++function matches(raw: string, tag: string, weak: boolean): boolean {
++  if (raw.trim() === '*') return true
++  const token = /[ \t]*(W\/)?("[!#-~\x80-\xff]*")[ \t]*(?:,|$)/y
++  let found = false
++  while (token.lastIndex < raw.length) {
++    const item = token.exec(raw)
++    if (!item) return false
++    if ((weak || !item[1]) && item[2] === tag) found = true
++  }
++  return found
++}
++
++function mode(): 'version' | 'drain' | 'md5' {
++  // The switch directory is mounted read-only; its contents are never cached.
++  try {
++    const value = readFileSync('/run/myhostage-etag/mode', 'utf8').trim()
++    if (value === 'version' || value === 'drain') return value
++  } catch { /* An absent or unreadable switch defaults to legacy behavior. */ }
++  return 'md5'
++}
++
++// Only invoke after the normal bucket + object authorization. No extra DB lookup.
++// The version used here must be the one passed to withOptionalVersion for this read.
++export function versionRead(req: FastifyRequest, bucket: string, obj: Obj): Plan | undefined {
++  if (!buckets.has(bucket) || getConfig().storageBackendType !== 'file' ||
++      req.jwtPayload?.role !== 'service_role' || !req.isAuthenticated || !req.routeOptions.url?.endsWith('/authenticated/:bucketName/*') ||
++      !/^video\/mp4(?:;|$)/i.test(String(obj.metadata?.mimetype || ''))) return
++  const intent = req.headers['x-mh-video-version']
++  const pinned = intent === 'pinned' && /^"mh-v1-[a-f0-9]{64}"$/.test(req.headers['if-match'] || '')
++  if (!pinned && !(intent === 'probe' && req.method === 'HEAD')) return
++  const active = mode()
++  if (active === 'md5') return pinned ? { tag: '', status: 409 } : undefined
++  if (active === 'drain' && !pinned) return
++  // A legacy unversioned path cannot be safely pinned. Do not label it immutable.
++  if (!obj.id || !obj.version || !uuid.test(obj.id) || !uuid.test(obj.version)) {
++    return { tag: '', status: 409 }
++  }
++  const tag = '"mh-v1-' + createHash('sha256').update(JSON.stringify([obj.id, obj.version])).digest('hex') + '"'
++  const h = req.headers
++  if (h['if-match'] !== undefined && !matches(h['if-match'], tag, false)) return { tag, status: 412 }
++  if (h['if-none-match'] !== undefined && matches(h['if-none-match'], tag, true)) return { tag, status: 304 }
++  // No Last-Modified validator here. Dates, weak tags and obsolete tags require a full GET.
++  const validator = h['if-range']
++  const ok = validator === undefined || (typeof validator === 'string' && validator.trim() === tag)
++  return { tag, range: ok && req.method === 'GET' ? h.range : undefined }
++}
++
++export function conditionalReply(reply: FastifyReply, plan: Plan) {
++  reply.header('Cache-Control', 'private, no-store')
++  if (plan.tag) reply.header('ETag', plan.tag)
++  return reply.code(plan.status!).send()
++}
+--- a/src/http/routes/object/getObject.ts
++++ b/src/http/routes/object/getObject.ts
+@@ -1,3 +1,4 @@
++import { conditionalReply, versionRead } from './version-read'
+ import { ERRORS } from '@internal/errors'
+ import { Obj } from '@storage/schemas'
+ import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+@@ -72,7 +73,10 @@
+     obj = await request.storage.from(bucketName).findObject(objectName, 'id, version, metadata')
+   }
+ 
++  const videoRead = versionRead(request, bucketName, obj)
++  if (videoRead?.status) return conditionalReply(response, videoRead)
+   return request.storage.renderer('asset').render(request, response, {
++    videoRead,
+     bucket: storageS3Bucket,
+     key: s3Key,
+     version: obj.version,
+--- a/src/http/routes/object/getObjectInfo.ts
++++ b/src/http/routes/object/getObjectInfo.ts
+@@ -1,3 +1,4 @@
++import { conditionalReply, versionRead } from './version-read'
+ import { ERRORS } from '@internal/errors'
+ import { Obj } from '@storage/schemas'
+ import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+@@ -80,7 +81,10 @@
+       )
+   }
+ 
++  const videoRead = method === 'head' ? versionRead(request, bucketName, obj) : undefined
++  if (videoRead?.status) return conditionalReply(response, videoRead)
+   return request.storage.renderer(method).render(request, response, {
++    videoRead,
+     bucket: storageS3Bucket,
+     key: s3Key,
+     version: obj.version,
+--- a/src/storage/renderer/renderer.ts
++++ b/src/storage/renderer/renderer.ts
+@@ -6,6 +6,7 @@
+ import { Obj } from '../schemas'
+ 
+ export interface RenderOptions {
++  videoRead?: { tag: string; range?: string }
+   bucket: string
+   key: string
+   version: string | undefined
+@@ -123,10 +124,16 @@
+       .header('ETag', data.metadata.eTag)
+       .header('X-Robots-Tag', xRobotsTag)
+ 
+-    this.setLastModifiedHeader(response, data.metadata.lastModified)
++    if (options.videoRead) {
++      response.header('ETag', options.videoRead.tag)
++    } else {
++      this.setLastModifiedHeader(response, data.metadata.lastModified)
++    }
+     this.setContentLengthHeader(response, data.metadata.contentLength)
+ 
+-    if (options.expires) {
++    if (options.videoRead) {
++      response.header('Cache-Control', 'private, no-store')
++    } else if (options.expires) {
+       response.header('Expires', options.expires)
+     } else {
+       this.handleCacheControl(request, response, data.metadata)
+--- a/src/storage/renderer/asset.ts
++++ b/src/storage/renderer/asset.ts
+@@ -16,7 +16,7 @@
+       options.bucket,
+       options.key,
+       options.version,
+-      {
++      options.videoRead ? { versionTag: options.videoRead.tag, range: options.videoRead.range } : {
+         ifModifiedSince: request.headers['if-modified-since'],
+         ifNoneMatch: request.headers['if-none-match'],
+         range: request.headers.range,
+--- a/src/storage/backend/adapter.ts
++++ b/src/storage/backend/adapter.ts
+@@ -5,6 +5,8 @@
+  * Browser cache headers
+  */
+ export interface BrowserCacheHeaders {
++  /** Internal only, derived from the authorized object and its immutable version. */
++  versionTag?: string
+   ifModifiedSince?: string
+   ifNoneMatch?: string
+   range?: string
+--- a/src/storage/backend/file.ts
++++ b/src/storage/backend/file.ts
+@@ -89,7 +89,7 @@
+     // 'Range: bytes=#######-######
+     const file = this.resolveSecurePath(withOptionalVersion(`${bucketName}/${key}`, version))
+     const data = await fsp.stat(file)
+-    const eTag = await this.etag(file, data)
++    const eTag = headers?.versionTag ?? (await this.etag(file, data))
+     const fileSize = data.size
+     const { cacheControl, contentType } = await this.getFileMetadata(file)
+     const lastModified = data.mtime

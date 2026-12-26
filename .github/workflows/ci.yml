@@ -164,6 +164,49 @@ jobs:
           docker compose --env-file .env.example -f compose.yml config --quiet
           node tests/deployment-compose.mjs
 
+  storage-etag:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Verify Storage build, mode persistence and Edge playback
+        run: |
+          npm ci --ignore-scripts
+          sh -n scripts/deploy.sh
+          sh tests/storage-etag.sh
+          export STREAMLY_ETAG_IMAGE="$(sh scripts/build-storage-etag.sh)"
+          test -n "$STREAMLY_ETAG_IMAGE"
+          docker run --rm --network none --entrypoint cat "$STREAMLY_ETAG_IMAGE" \
+            /app/dist/http/routes/object/version-read.js > "$RUNNER_TEMP/version-read.js"
+          node tests/storage-etag.mjs "$RUNNER_TEMP/version-read.js"
+          export STREAMLY_ETAG_CONTROL="$RUNNER_TEMP/control"
+          mkdir -p "$STREAMLY_ETAG_CONTROL"
+          printf 'version\n' > "$STREAMLY_ETAG_CONTROL/mode"
+          cat > "$RUNNER_TEMP/base.yml" <<'YAML'
+          services:
+            storage:
+              image: supabase/storage-api:v1.60.4
+              volumes: ["/tmp/test-storage:/var/lib/storage"]
+            functions:
+              image: supabase/edge-runtime:v1.74.0
+              volumes: ["/tmp/test-edge:/home/deno/functions"]
+          YAML
+          docker compose -f "$RUNNER_TEMP/base.yml" config --images storage | grep -Fx 'supabase/storage-api:v1.60.4'
+          docker compose -f "$RUNNER_TEMP/base.yml" -f deploy/storage-etag.compose.yml config --format json \
+            | node --input-type=module -e '
+              import assert from "node:assert/strict";
+              import fs from "node:fs";
+              const { storage, functions } = JSON.parse(fs.readFileSync(0)).services;
+              assert.equal(storage.image, process.env.STREAMLY_ETAG_IMAGE);
+              assert.equal(storage.environment.STORAGE_FILE_ETAG_ALGORITHM, "md5");
+              for (const svc of [storage, functions]) assert.equal(svc.environment.STORAGE_VIDEO_VERSION_BUCKETS, "users");
+              assert(storage.volumes.some(v => v.target === "/var/lib/storage"));
+              assert(storage.volumes.some(v => v.target === "/run/myhostage-etag" && v.read_only && v.source === process.env.STREAMLY_ETAG_CONTROL));
+              assert.deepEqual(functions.volumes.map(v => v.target), ["/home/deno/functions"]);'
+
   media-validation:
     runs-on: ubuntu-latest
     steps:

@@ -27,6 +27,9 @@ jobs:
     env:
       STREAMLY_ENV_FILE: /srv/streamly/app.env
       STREAMLY_RUNTIME_DIR: /srv/streamly/supabase
+      STREAMLY_VERSION_ETAG: "1"
+      # Only on a new installation. An existing switch always wins.
+      STREAMLY_ETAG_INITIAL_MODE: version
       STREAMLY_BACKUP_DIR: /srv/streamly/backups
       STREAMLY_DEPLOY_LOCK: /srv/streamly/deploy.lock
       STREAMLY_DEPLOY_STATE: /srv/streamly/last-deployed-sha
