@@ -13,15 +13,15 @@
     "ast_empty": true
   },
   ".github/workflows/ci.yml": {
-    "mtime": 1797169053.253703,
-    "seen": 1797184990.3688893,
-    "ast_hash": "a517fdf078f961658158e81845760b03",
+    "mtime": 1798307567.4383237,
+    "seen": 1798307650.2310164,
+    "ast_hash": "cff7938be4b71c590b475caf59effc98",
     "semantic_hash": ""
   },
   ".github/workflows/deploy.yml": {
-    "mtime": 1797121141.597028,
-    "seen": 1797121503.2743795,
-    "ast_hash": "3fd048dc9e620c8f5d42e36d4198b28e",
+    "mtime": 1798307450.052649,
+    "seen": 1798307650.2310188,
+    "ast_hash": "0b87ded90827eee54b1e32efbe2867e5",
     "semantic_hash": ""
   },
   ".github/workflows/production-diagnostics.yml": {
@@ -409,9 +409,9 @@
     "semantic_hash": "08d79dae47950dc3ceffe4e642fbe732"
   },
   "scripts/deploy.sh": {
-    "mtime": 1797169053.122752,
-    "seen": 1797184990.36897,
-    "ast_hash": "109bdba71dfa88d66aa2a78579947a90",
+    "mtime": 1798307450.1699314,
+    "seen": 1798307650.2311022,
+    "ast_hash": "e880f99012346a8ba2b8b08c5d1c9181",
     "semantic_hash": ""
   },
   "scripts/diagnose-registration-email.py": {
@@ -1471,10 +1471,10 @@
     "semantic_hash": "2ebc992ae579712b43da0e32dd6f5354"
   },
   "supabase/functions/serve-media/index.ts": {
-    "mtime": 1794716853.4212883,
-    "seen": 1795317444.32862,
-    "ast_hash": "1ea390df59dc135dda4deaf0e9ba4c1d",
-    "semantic_hash": "1ea390df59dc135dda4deaf0e9ba4c1d"
+    "mtime": 1798289461.3980293,
+    "seen": 1798307650.23134,
+    "ast_hash": "9fb803876248db654ee687db05bf44e1",
+    "semantic_hash": ""
   },
   "supabase/functions/serve-public-file/index.ts": {
     "mtime": 1794716853.4233017,
@@ -4378,6 +4378,54 @@
     "mtime": 1797776762.638337,
     "seen": 1797777290.3325684,
     "ast_hash": "93a2d175a14e2f730ab247c90c40b114",
+    "semantic_hash": ""
+  },
+  "deploy/storage-etag.compose.yml": {
+    "mtime": 1798307430.719436,
+    "seen": 1798307650.2310722,
+    "ast_hash": "12580141a7c5c2cddac9e34de063d9c2",
+    "semantic_hash": ""
+  },
+  "scripts/build-storage-etag.sh": {
+    "mtime": 1798307430.9657362,
+    "seen": 1798307650.2310917,
+    "ast_hash": "debe551cb43e9d39599e8b0075fcf41a",
+    "semantic_hash": ""
+  },
+  "scripts/check-video-etag.cjs": {
+    "mtime": 1798307465.3937206,
+    "seen": 1798307650.2310963,
+    "ast_hash": "56573686db70d595a0d123051611250c",
+    "semantic_hash": ""
+  },
+  "scripts/video-etag.sh": {
+    "mtime": 1798307430.8430636,
+    "seen": 1798307650.2311282,
+    "ast_hash": "c988acd783f5c96bba6fcbdfeb62d93b",
+    "semantic_hash": ""
+  },
+  "services/storage-etag/compile.py": {
+    "mtime": 1798307383.4789138,
+    "seen": 1798307650.2311523,
+    "ast_hash": "3a7986c8254f68deac6a55456849d2b0",
+    "semantic_hash": ""
+  },
+  "tests/storage-etag.mjs": {
+    "mtime": 1798307515.7443132,
+    "seen": 1798307650.2315812,
+    "ast_hash": "19a1618e6878fd8a1610bb598d12b699",
+    "semantic_hash": ""
+  },
+  "tests/storage-etag.sh": {
+    "mtime": 1798307515.604364,
+    "seen": 1798307650.2315822,
+    "ast_hash": "b7c40c57a56c4da13f4329cf1329e4a2",
+    "semantic_hash": ""
+  },
+  "services/storage-etag/README.md": {
+    "mtime": 1798307635.9749193,
+    "seen": 1798307650.2316878,
+    "ast_hash": "642f3701bfb75e1a29e5e322d1abc8e2",
     "semantic_hash": ""
   },
   "package-lock.json": {

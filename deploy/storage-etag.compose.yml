@@ -1,0 +1,17 @@
+services:
+  storage:
+    image: ${STREAMLY_ETAG_IMAGE:?build the verified Storage image first}
+    pull_policy: never
+    environment:
+      STORAGE_VIDEO_VERSION_BUCKETS: users
+      STORAGE_FILE_ETAG_ALGORITHM: md5
+    volumes:
+      - type: bind
+        source: ${STREAMLY_ETAG_CONTROL:?set the persistent mode directory}
+        target: /run/myhostage-etag
+        read_only: true
+        bind:
+          create_host_path: false
+  functions:
+    environment:
+      STORAGE_VIDEO_VERSION_BUCKETS: users
